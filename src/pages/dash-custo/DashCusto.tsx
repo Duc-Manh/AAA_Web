@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import bcrypt from 'bcryptjs';
 import '../dash/Dash.css';
 import { DashAside } from '../../components/common/DashAside';
@@ -22,7 +22,9 @@ import {
   CheckCircle,
   Zap,
   ListPlus,
-  RefreshCw
+  RefreshCw,
+  Copy,
+  Check
 } from 'lucide-react';
 
 interface CurrentUserData {
@@ -153,6 +155,101 @@ export const DashCusto: React.FC = () => {
   const openDeleteModal = (item: ProjectCustomerItem) => {
     setDeletingItem(item);
     generateDeleteAuthCode();
+  };
+
+  // Bộ nhớ tạm trong phiên cho mật khẩu vừa tạo (không lưu plaintext xuống DB)
+  const usedPasswordsRef = useRef<Set<string>>(new Set());
+  const [sessionPlainPasswords, setSessionPlainPasswords] = useState<Record<string, string>>({});
+  const [createdAccountInfo, setCreatedAccountInfo] = useState<{
+    projectName: string;
+    email: string;
+    password: string;
+    hasEmail: boolean;
+    mode?: 'create' | 'reset';
+  } | null>(null);
+  const [copiedCreatedPass, setCopiedCreatedPass] = useState(false);
+
+  // Modal 7: Xác nhận cấp lại mật khẩu mới cho khách hàng
+  const [resettingPassItem, setResettingPassItem] = useState<ProjectCustomerItem | null>(null);
+  const [isResettingPass, setIsResettingPass] = useState(false);
+
+  // Hiệu ứng hover tooltip cho các nút thao tác (Chỉnh sửa thông tin, Cấp lại mật khẩu mới)
+  const [hoveredActionTooltip, setHoveredActionTooltip] = useState<{
+    id: number;
+    type: 'edit' | 'reset';
+    label: string;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const handleConfirmResetPassword = async () => {
+    if (!resettingPassItem || isResettingPass) return;
+    setIsResettingPass(true);
+    const targetItem = resettingPassItem;
+    try {
+      const res = await fetch(`/api/customer-projects/${targetItem.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data?.generated_pass) {
+        const newRawPass: string = data.generated_pass;
+        usedPasswordsRef.current.add(newRawPass);
+        setSessionPlainPasswords((prev) => {
+          const next = { ...prev, [targetItem.projectName]: newRawPass };
+          if (targetItem.email && targetItem.email !== 'Chưa cập nhật') {
+            next[targetItem.email] = newRawPass;
+          }
+          return next;
+        });
+        await fetchProjects();
+        const hasEmail = Boolean(
+          data.emailSent ??
+            (targetItem.email && targetItem.email.includes('@') && targetItem.email !== 'Chưa cập nhật')
+        );
+        setResettingPassItem(null);
+        setCopiedCreatedPass(false);
+        setCreatedAccountInfo({
+          projectName: targetItem.projectName,
+          email: targetItem.email,
+          password: newRawPass,
+          hasEmail,
+          mode: 'reset'
+        });
+        triggerToast(`Đã cấp lại mật khẩu mới cho dự án "${targetItem.projectName}"!`);
+      } else {
+        triggerToast(data?.message || 'Không thể cấp lại mật khẩu. Vui lòng thử lại.');
+      }
+    } catch (err) {
+      console.warn('Lỗi khi gọi API cấp lại mật khẩu:', err);
+      triggerToast('Không thể kết nối máy chủ để cấp lại mật khẩu.');
+    } finally {
+      setIsResettingPass(false);
+    }
+  };
+
+  // Tự động sinh mật khẩu ngẫu nhiên không trùng lặp: 3AH@me + 6 ký tự khó nhầm lẫn
+  const generateCustomerPassword = (): string => {
+    const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const prefix = '3AH@me';
+    let candidate = '';
+    do {
+      let suffix = '';
+      if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+        const bytes = new Uint32Array(6);
+        window.crypto.getRandomValues(bytes);
+        for (let i = 0; i < 6; i++) {
+          suffix += charset[bytes[i] % charset.length];
+        }
+      } else {
+        for (let i = 0; i < 6; i++) {
+          suffix += charset[Math.floor(Math.random() * charset.length)];
+        }
+      }
+      candidate = `${prefix}${suffix}`;
+    } while (usedPasswordsRef.current.has(candidate));
+    usedPasswordsRef.current.add(candidate);
+    return candidate;
   };
 
   const [isLoading, setIsLoading] = useState(false);
@@ -342,8 +439,8 @@ export const DashCusto: React.FC = () => {
       return;
     }
 
-    // Tự động tạo giá trị customer_pass trong bảng locations của database 3ahome là 3AH@me, mã hoá 3AH@me rồi lưu vào giá trị cột customer_pass bảng locations
-    const defaultRawPass = '3AH@me';
+    // Tự động sinh mật khẩu duy nhất dạng 3AH@me + 6 ký tự ngẫu nhiên, mã hoá bằng Bcrypt trước khi lưu vào bảng locations
+    const defaultRawPass = generateCustomerPassword();
     let hashedCustomerPass = defaultRawPass;
     try {
       hashedCustomerPass = bcrypt.hashSync(defaultRawPass, 10);
@@ -356,7 +453,8 @@ export const DashCusto: React.FC = () => {
       address: newAddress.trim(),
       email: newEmail.trim() || 'Chưa cập nhật',
       phone: newPhone.trim(),
-      customer_pass: hashedCustomerPass, // Tự động tạo và mã hoá 3AH@me
+      customer_pass: hashedCustomerPass, // Mật khẩu ngẫu nhiên đã mã hoá Bcrypt
+      customer_raw_pass: defaultRawPass, // Chỉ dùng tạm để gửi email thông báo tài khoản, không lưu DB
       gateway: {
         gateway_sn: newGatewaySn.trim().toUpperCase(),
         ip_address: newGatewayIp.trim() || '192.168.1.250',
@@ -366,6 +464,7 @@ export const DashCusto: React.FC = () => {
       devices: newDevices
     };
 
+    let finalRawPass = defaultRawPass;
     try {
       const res = await fetch('/api/customer-projects', {
         method: 'POST',
@@ -373,6 +472,14 @@ export const DashCusto: React.FC = () => {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
+        try {
+          const data = await res.json();
+          if (data?.generated_pass) {
+            finalRawPass = data.generated_pass;
+          }
+        } catch {
+          // ignore json parse error
+        }
         await fetchProjects();
       } else {
         // Fallback local state
@@ -390,6 +497,23 @@ export const DashCusto: React.FC = () => {
     } catch (err) {
       console.warn('Lỗi khi gửi API tạo dự án:', err);
     }
+
+    setSessionPlainPasswords((prev) => {
+      const next = { ...prev, [payload.projectName]: finalRawPass };
+      if (payload.email && payload.email !== 'Chưa cập nhật') {
+        next[payload.email] = finalRawPass;
+      }
+      return next;
+    });
+
+    const hasEmail = Boolean(payload.email && payload.email.includes('@') && payload.email !== 'Chưa cập nhật');
+    setCopiedCreatedPass(false);
+    setCreatedAccountInfo({
+      projectName: payload.projectName,
+      email: payload.email,
+      password: finalRawPass,
+      hasEmail
+    });
 
     setIsCreateOpen(false);
 
@@ -1055,24 +1179,31 @@ export const DashCusto: React.FC = () => {
                                 <Mail size={13} color="#000000" />
                                 <span style={{ fontSize: '0.8rem', color: '#000000' }}>{item.email}</span>
                               </div>
-                              <div
-                                onMouseEnter={() => setHoveredPassId(item.id)}
-                                onMouseLeave={() => setHoveredPassId(null)}
-                                title="Mật khẩu mặc định: 3AH@me"
-                                style={{
-                                  position: 'relative',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                  color: '#000000',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                <KeyRound size={12} color="#000000" />
-                                <span style={{ fontSize: '0.78rem', fontWeight: 600, fontFamily: 'monospace', color: '#000000' }}>
-                                  Pass: {hoveredPassId === item.id ? '3AH@me' : (item.customer_pass || '3AH@me')}
-                                </span>
-                              </div>
+                              {(() => {
+                                const sessionPass = sessionPlainPasswords[item.email] || sessionPlainPasswords[item.projectName];
+                                const isHashed = Boolean(item.customer_pass && (item.customer_pass.startsWith('$2a$') || item.customer_pass.startsWith('$2b$')));
+                                const hoverLabel = sessionPass || (isHashed ? 'Đã mã hoá (Bcrypt)' : (item.customer_pass || 'Đã mã hoá (Bcrypt)'));
+                                return (
+                                  <div
+                                    onMouseEnter={() => setHoveredPassId(item.id)}
+                                    onMouseLeave={() => setHoveredPassId(null)}
+                                    title={sessionPass ? 'Di chuột để xem mật khẩu vừa tạo trong phiên' : 'Mật khẩu đã được mã hoá một chiều (Bcrypt)'}
+                                    style={{
+                                      position: 'relative',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      color: '#000000',
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    <KeyRound size={12} color="#000000" />
+                                    <span style={{ fontSize: '0.78rem', fontWeight: 600, fontFamily: 'monospace', color: '#000000' }}>
+                                      Pass: {hoveredPassId === item.id ? hoverLabel : (item.customer_pass || 'Đã mã hoá (Bcrypt)')}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </td>
 
@@ -1175,15 +1306,47 @@ export const DashCusto: React.FC = () => {
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                               <button
                                 type="button"
-                                title="Chỉnh sửa thông tin"
-                                onClick={() => openEditModal(item)}
+                                aria-label="Chỉnh sửa thông tin"
+                                onMouseEnter={(e) => {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setHoveredActionTooltip({
+                                    id: item.id,
+                                    type: 'edit',
+                                    label: 'Chỉnh sửa thông tin',
+                                    top: rect.top - 8,
+                                    left: rect.left + rect.width / 2
+                                  });
+                                }}
+                                onMouseLeave={() => setHoveredActionTooltip(null)}
+                                onClick={() => {
+                                  setHoveredActionTooltip(null);
+                                  openEditModal(item);
+                                }}
                                 style={{
                                   width: '32px',
                                   height: '32px',
                                   borderRadius: '6px',
-                                  backgroundColor: 'transparent',
-                                  border: '1px solid #bfdbfe',
-                                  color: '#000000',
+                                  backgroundColor:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'edit'
+                                      ? '#eff6ff'
+                                      : 'transparent',
+                                  border:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'edit'
+                                      ? '1px solid #1D58BB'
+                                      : '1px solid #bfdbfe',
+                                  color:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'edit'
+                                      ? '#1D58BB'
+                                      : '#000000',
+                                  transform:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'edit'
+                                      ? 'translateY(-1px)'
+                                      : 'none',
+                                  boxShadow:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'edit'
+                                      ? '0 4px 10px rgba(29, 88, 187, 0.18)'
+                                      : 'none',
+                                  transition: 'all 0.16s ease',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
@@ -1191,6 +1354,57 @@ export const DashCusto: React.FC = () => {
                                 }}
                               >
                                 <Edit3 size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cấp lại mật khẩu mới"
+                                onMouseEnter={(e) => {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setHoveredActionTooltip({
+                                    id: item.id,
+                                    type: 'reset',
+                                    label: 'Cấp lại mật khẩu mới',
+                                    top: rect.top - 8,
+                                    left: rect.left + rect.width / 2
+                                  });
+                                }}
+                                onMouseLeave={() => setHoveredActionTooltip(null)}
+                                onClick={() => {
+                                  setHoveredActionTooltip(null);
+                                  setResettingPassItem(item);
+                                }}
+                                style={{
+                                  width: '32px',
+                                  height: '32px',
+                                  borderRadius: '6px',
+                                  backgroundColor:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'reset'
+                                      ? '#fffbeb'
+                                      : 'transparent',
+                                  border:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'reset'
+                                      ? '1px solid #d97706'
+                                      : '1px solid #fde68a',
+                                  color:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'reset'
+                                      ? '#d97706'
+                                      : '#b45309',
+                                  transform:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'reset'
+                                      ? 'translateY(-1px)'
+                                      : 'none',
+                                  boxShadow:
+                                    hoveredActionTooltip?.id === item.id && hoveredActionTooltip.type === 'reset'
+                                      ? '0 4px 10px rgba(217, 119, 6, 0.22)'
+                                      : 'none',
+                                  transition: 'all 0.16s ease',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <KeyRound size={15} />
                               </button>
                               <button
                                 type="button"
@@ -2360,7 +2574,9 @@ export const DashCusto: React.FC = () => {
                   </div>
                   <div>
                     <span style={{ fontSize: '0.78rem', color: '#64748b', display: 'block' }}>Mật khẩu khách hàng</span>
-                    <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#059669', fontFamily: 'monospace' }}>{viewingItem.customer_pass || '3AH@me'}</span>
+                    <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#059669', fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                      {sessionPlainPasswords[viewingItem.email] || sessionPlainPasswords[viewingItem.projectName] || (viewingItem.customer_pass && (viewingItem.customer_pass.startsWith('$2a$') || viewingItem.customer_pass.startsWith('$2b$')) ? 'Đã mã hoá an toàn (Bcrypt)' : (viewingItem.customer_pass || 'Đã mã hoá an toàn (Bcrypt)'))}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2657,6 +2873,322 @@ export const DashCusto: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 6: HIỂN THỊ THÔNG TIN TÀI KHOẢN & MẬT KHẨU NGẪU NHIÊN VỪA TẠO (1 LẦN) */}
+      {/* ========================================================================= */}
+      {createdAccountInfo && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 10002,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '18px',
+              width: '100%',
+              maxWidth: '460px',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
+              border: '1px solid #e2e8f0'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '12px',
+                  backgroundColor: '#ecfdf5',
+                  color: '#059669',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <KeyRound size={22} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700, color: '#0f172a' }}>
+                  {createdAccountInfo.mode === 'reset'
+                    ? 'Cấp Lại Mật Khẩu Thành Công'
+                    : 'Khởi Tạo Tài Khoản Thành Công'}
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                  {createdAccountInfo.projectName}
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '14px 16px',
+                marginBottom: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}
+            >
+              <div>
+                <span style={{ display: 'block', fontSize: '0.76rem', color: '#64748b', marginBottom: '2px' }}>
+                  Email đăng nhập
+                </span>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#1D58BB' }}>
+                  {createdAccountInfo.email}
+                </span>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.76rem', color: '#64748b', marginBottom: '4px' }}>
+                  Mật khẩu ngẫu nhiên (duy nhất cho dự án này)
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div
+                    style={{
+                      flex: 1,
+                      padding: '9px 12px',
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      fontFamily: 'monospace',
+                      fontSize: '1.05rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.8px',
+                      color: '#ea580c'
+                    }}
+                  >
+                    {createdAccountInfo.password}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(createdAccountInfo.password);
+                      setCopiedCreatedPass(true);
+                      setTimeout(() => setCopiedCreatedPass(false), 2000);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '9px 14px',
+                      backgroundColor: copiedCreatedPass ? '#059669' : '#1D58BB',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {copiedCreatedPass ? <Check size={15} /> : <Copy size={15} />}
+                    {copiedCreatedPass ? 'Đã chép' : 'Sao chép'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p style={{ margin: '0 0 18px', fontSize: '0.78rem', color: '#64748b', lineHeight: 1.5 }}>
+              {createdAccountInfo.hasEmail
+                ? (createdAccountInfo.mode === 'reset'
+                    ? '• Mật khẩu cũ đã được vô hiệu hoá. Hệ thống đã tự động gửi mật khẩu mới về email của khách hàng.'
+                    : '• Hệ thống đã gửi tự động tài khoản và mật khẩu trên về email của khách hàng.')
+                : '• Dự án chưa có email khách hàng — hãy sao chép mật khẩu này để bàn giao thủ công.'}
+              <br />
+              • Mật khẩu đã được mã hoá Bcrypt một chiều trong cơ sở dữ liệu và chỉ hiển thị đầy đủ một lần tại đây.
+            </p>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatedAccountInfo(null);
+                  setCopiedCreatedPass(false);
+                }}
+                style={{
+                  padding: '9px 22px',
+                  backgroundColor: '#1D58BB',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Đã ghi nhận
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 7: XÁC NHẬN CẤP LẠI MẬT KHẨU KHÁCH HÀNG                             */}
+      {/* ========================================================================= */}
+      {resettingPassItem && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 10002,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '18px',
+              width: '100%',
+              maxWidth: '450px',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
+              border: '1px solid #e2e8f0'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '12px',
+                  backgroundColor: '#fffbeb',
+                  color: '#d97706',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <KeyRound size={22} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700, color: '#0f172a' }}>
+                  Cấp Lại Mật Khẩu Khách Hàng
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                  {resettingPassItem.projectName}
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                marginBottom: '16px',
+                fontSize: '0.82rem',
+                color: '#92400e',
+                lineHeight: 1.55
+              }}
+            >
+              Hệ thống sẽ tạo mật khẩu ngẫu nhiên mới (dạng <strong>3AH@meXXXXXX</strong>), mã hoá Bcrypt ghi đè vào cơ sở dữ liệu và vô hiệu hoá mật khẩu cũ ngay lập tức.
+              {resettingPassItem.email && resettingPassItem.email.includes('@') && resettingPassItem.email !== 'Chưa cập nhật' ? (
+                <div style={{ marginTop: '6px' }}>
+                  Email nhận mật khẩu mới: <strong>{resettingPassItem.email}</strong>
+                </div>
+              ) : (
+                <div style={{ marginTop: '6px' }}>
+                  Dự án chưa có email — bạn có thể sao chép mật khẩu mới ngay sau khi xác nhận.
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={isResettingPass}
+                onClick={() => setResettingPassItem(null)}
+                style={{
+                  padding: '9px 18px',
+                  backgroundColor: '#f1f5f9',
+                  color: '#475569',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: isResettingPass ? 'not-allowed' : 'pointer'
+                }}
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={isResettingPass}
+                onClick={handleConfirmResetPassword}
+                style={{
+                  padding: '9px 18px',
+                  backgroundColor: isResettingPass ? '#f59e0b' : '#d97706',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: isResettingPass ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {isResettingPass ? 'Đang cấp lại...' : 'Xác nhận cấp lại'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Tooltip hover nổi cho nút Chỉnh sửa thông tin & Cấp lại mật khẩu mới */}
+      {hoveredActionTooltip && (
+        <div
+          style={{
+            position: 'fixed',
+            top: `${hoveredActionTooltip.top}px`,
+            left: `${hoveredActionTooltip.left}px`,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 10005,
+            pointerEvents: 'none',
+            backgroundColor: '#0f172a',
+            color: '#ffffff',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            padding: '6px 10px',
+            borderRadius: '7px',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 8px 20px rgba(15, 23, 42, 0.25)',
+            letterSpacing: '0.1px'
+          }}
+        >
+          {hoveredActionTooltip.label}
+          <div
+            style={{
+              position: 'absolute',
+              top: '100%',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 0,
+              height: 0,
+              borderLeft: '5px solid transparent',
+              borderRight: '5px solid transparent',
+              borderTop: '5px solid #0f172a'
+            }}
+          />
         </div>
       )}
       {/* Thông báo yêu cầu trình duyệt từ nhân viên */}

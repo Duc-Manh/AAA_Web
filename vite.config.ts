@@ -1,11 +1,29 @@
 import react from '@vitejs/plugin-react'
 import bcrypt from 'bcryptjs'
+import crypto from 'crypto'
 import mysql from 'mysql2/promise'
 import nodemailer from 'nodemailer'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
 import fs from 'fs'
 import path from 'path'
+
+const CUSTOMER_PASS_PREFIX = '3AH@me'
+const CUSTOMER_PASS_CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+const generatedCustomerPasswords = new Set<string>()
+
+function generateUniqueCustomerPassword(): string {
+  let candidate = ''
+  do {
+    let suffix = ''
+    for (let i = 0; i < 6; i++) {
+      suffix += CUSTOMER_PASS_CHARSET[crypto.randomInt(0, CUSTOMER_PASS_CHARSET.length)]
+    }
+    candidate = `${CUSTOMER_PASS_PREFIX}${suffix}`
+  } while (generatedCustomerPasswords.has(candidate))
+  generatedCustomerPasswords.add(candidate)
+  return candidate
+}
 
 const mysqlConfig = {
   host: process.env.DB_HOST || '127.0.0.1',
@@ -1607,15 +1625,30 @@ function mysqlSimuPlugin(): Plugin {
               req.on('data', (chunk) => { body += chunk })
               req.on('end', async () => {
                 try {
-                  const { projectName, address, phone, email, customer_pass, gateway, status, devices } = JSON.parse(body || '{}')
-                  const rawPass = customer_pass || '3AH@me'
-                  let hashedPass = rawPass
-                  try {
-                    if (!rawPass.startsWith('$2a$') && !rawPass.startsWith('$2b$')) {
-                      hashedPass = bcrypt.hashSync(rawPass, 10)
+                  const { projectName, address, phone, email, customer_pass, customer_raw_pass, gateway, status, devices } = JSON.parse(body || '{}')
+                  const isPreHashed = typeof customer_pass === 'string' && (customer_pass.startsWith('$2a$') || customer_pass.startsWith('$2b$'))
+                  let mailPass = ''
+                  let hashedPass = ''
+
+                  if (isPreHashed) {
+                    hashedPass = customer_pass
+                    if (typeof customer_raw_pass === 'string' && customer_raw_pass.trim() && !customer_raw_pass.startsWith('$2a$') && !customer_raw_pass.startsWith('$2b$')) {
+                      mailPass = customer_raw_pass.trim()
+                      generatedCustomerPasswords.add(mailPass)
                     }
-                  } catch {
-                    hashedPass = rawPass
+                  } else {
+                    const plainPass = (typeof customer_pass === 'string' && customer_pass.trim())
+                      ? customer_pass.trim()
+                      : (typeof customer_raw_pass === 'string' && customer_raw_pass.trim())
+                        ? customer_raw_pass.trim()
+                        : generateUniqueCustomerPassword()
+                    mailPass = plainPass
+                    generatedCustomerPasswords.add(plainPass)
+                    try {
+                      hashedPass = bcrypt.hashSync(plainPass, 10)
+                    } catch {
+                      hashedPass = plainPass
+                    }
                   }
                   const [locResult]: any = await connection.execute(`
                     INSERT INTO locations (location_name, address, customer_phone, customer_email, customer_pass, status)
@@ -1660,7 +1693,7 @@ function mysqlSimuPlugin(): Plugin {
                   }
 
                   // Gửi email thông tin tài khoản đăng nhập cho khách hàng
-                  if (email && typeof email === 'string' && email.includes('@') && email !== 'Chưa cập nhật') {
+                  if (email && typeof email === 'string' && email.includes('@') && email !== 'Chưa cập nhật' && mailPass) {
                     try {
                       const transporter = nodemailer.createTransport({
                         host: 'smtp.gmail.com',
@@ -1686,7 +1719,7 @@ function mysqlSimuPlugin(): Plugin {
                               <p style="font-size: 14.5px; line-height: 1.6;">Hệ thống 3AHOME vừa khởi tạo thành công thông tin dự án <strong>${projectName || ''}</strong>. Dưới đây là thông tin tài khoản đăng nhập của Quý khách:</p>
                               <div style="background: #f1f5f9; padding: 16px; border-radius: 8px; margin: 16px 0; border: 1px solid #e2e8f0;">
                                 <p style="margin: 8px 0; font-size: 14.5px;"><strong>Tài khoản đăng nhập:</strong> <span style="color: #1D58BB; font-weight: bold;">${email.trim()}</span></p>
-                                <p style="margin: 8px 0; font-size: 14.5px;"><strong>Mật khẩu mặc định:</strong> <span style="color: #ea580c; font-weight: bold; font-family: monospace; font-size: 16px; letter-spacing: 1px;">3AH@me</span></p>
+                                <p style="margin: 8px 0; font-size: 14.5px;"><strong>Mật khẩu mặc định:</strong> <span style="color: #ea580c; font-weight: bold; font-family: monospace; font-size: 16px; letter-spacing: 1px;">${mailPass}</span></p>
                               </div>
                               <p style="font-size: 13px; color: #64748b; line-height: 1.5;">* Quý khách có thể sử dụng tài khoản này để đăng nhập vào Web Portal hoặc Ứng dụng di động 3AHOME.<br/>* Sau khi đăng nhập lần đầu, Quý khách nên tiến hành đổi mật khẩu để bảo đảm an toàn.</p>
                               <div style="text-align: center; margin-top: 22px;">
@@ -1707,7 +1740,7 @@ function mysqlSimuPlugin(): Plugin {
                   }
 
                   res.setHeader('Content-Type', 'application/json; charset=utf-8')
-                  res.end(JSON.stringify({ success: true, message: 'Đã tạo dự án thành công vào database', locationId }))
+                  res.end(JSON.stringify({ success: true, message: 'Đã tạo dự án thành công vào database', locationId, generated_pass: mailPass || undefined }))
                 } catch (createErr: any) {
                   res.statusCode = 500
                   res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -1716,6 +1749,96 @@ function mysqlSimuPlugin(): Plugin {
                   await connection.end()
                 }
               })
+              return
+            }
+
+            // 2.2. POST /api/customer-projects/:id/reset-password (Cấp lại mật khẩu ngẫu nhiên mới)
+            if (url.pathname.match(/^\/api\/customer-projects\/\d+\/reset-password$/) && req.method === 'POST') {
+              const id = url.pathname.split('/')[3]
+              try {
+                const [rows]: any = await connection.execute(
+                  'SELECT location_id, location_name, customer_email FROM locations WHERE location_id = ? LIMIT 1',
+                  [id]
+                )
+                if (!rows || rows.length === 0) {
+                  res.statusCode = 404
+                  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+                  res.end(JSON.stringify({ success: false, message: 'Không tìm thấy dự án khách hàng.' }))
+                  return
+                }
+                const loc = rows[0]
+                const newRawPass = generateUniqueCustomerPassword()
+                const hashedPass = bcrypt.hashSync(newRawPass, 10)
+                await connection.execute(
+                  'UPDATE locations SET customer_pass = ? WHERE location_id = ?',
+                  [hashedPass, loc.location_id]
+                )
+
+                const customerEmail = (loc.customer_email || '').trim()
+                const hasValidEmail = Boolean(customerEmail && customerEmail.includes('@') && customerEmail !== 'Chưa cập nhật')
+
+                if (hasValidEmail) {
+                  try {
+                    const transporter = nodemailer.createTransport({
+                      host: 'smtp.gmail.com',
+                      port: 465,
+                      secure: true,
+                      auth: {
+                        user: '3ahomeadmin@gmail.com',
+                        pass: 'mtvngkqxvzyvjjhl'
+                      }
+                    })
+                    await transporter.sendMail({
+                      from: '"3AHOME Vietnam" <3ahomeadmin@gmail.com>',
+                      to: customerEmail,
+                      subject: `[3AHOME] Cấp lại mật khẩu truy cập dự án: ${loc.location_name || 'Hệ thống Smart IoT'}`,
+                      html: `
+                        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                          <div style="background: #1D58BB; padding: 22px 20px; color: #ffffff; text-align: center;">
+                            <h2 style="margin: 0; font-size: 20px;">3AHOME VIỆT NAM</h2>
+                            <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.9;">Hệ thống BMS &amp; Giải pháp Điều khiển Thông minh Smart IoT</p>
+                          </div>
+                          <div style="padding: 24px; color: #1e293b;">
+                            <h3 style="color: #1D58BB; margin-top: 0; font-size: 17px;">Cấp lại mật khẩu truy cập</h3>
+                            <p style="font-size: 14.5px; line-height: 1.6;">Quản trị viên hệ thống 3AHOME vừa cấp lại mật khẩu mới cho dự án <strong>${loc.location_name || ''}</strong>. Mật khẩu cũ đã được vô hiệu hoá:</p>
+                            <div style="background: #f1f5f9; padding: 16px; border-radius: 8px; margin: 16px 0; border: 1px solid #e2e8f0;">
+                              <p style="margin: 8px 0; font-size: 14.5px;"><strong>Tài khoản đăng nhập:</strong> <span style="color: #1D58BB; font-weight: bold;">${customerEmail}</span></p>
+                              <p style="margin: 8px 0; font-size: 14.5px;"><strong>Mật khẩu mới:</strong> <span style="color: #ea580c; font-weight: bold; font-family: monospace; font-size: 16px; letter-spacing: 1px;">${newRawPass}</span></p>
+                            </div>
+                            <p style="font-size: 13px; color: #64748b; line-height: 1.5;">* Quý khách có thể sử dụng mật khẩu mới này để đăng nhập vào Web Portal hoặc Ứng dụng di động 3AHOME.<br/>* Sau khi đăng nhập, Quý khách nên đổi sang mật khẩu cá nhân để đảm bảo an toàn.</p>
+                            <div style="text-align: center; margin-top: 22px;">
+                              <a href="https://3ahome.vn" style="background: #1D58BB; color: #ffffff; text-decoration: none; padding: 11px 24px; border-radius: 8px; font-weight: 600; font-size: 13.5px; display: inline-block;">Đăng nhập vào Hệ thống 3AHOME</a>
+                            </div>
+                          </div>
+                          <div style="background-color: #f1f5f9; padding: 16px 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0;">
+                            Email này được gửi tự động từ hệ thống quản trị 3AHOME Vietnam.<br/>
+                            Hỗ trợ kỹ thuật: 3ahomeadmin@gmail.com | Website: https://3ahome.vn
+                          </div>
+                        </div>
+                      `
+                    })
+                    console.log('✅ [Vite Dev] Đã gửi email cấp lại mật khẩu tới:', customerEmail)
+                  } catch (mErr) {
+                    console.warn('⚠️ [Vite Dev] Lỗi khi gửi email cấp lại mật khẩu:', mErr)
+                  }
+                }
+
+                res.setHeader('Content-Type', 'application/json; charset=utf-8')
+                res.end(JSON.stringify({
+                  success: true,
+                  message: 'Đã cấp lại mật khẩu mới thành công!',
+                  generated_pass: newRawPass,
+                  emailSent: hasValidEmail,
+                  email: hasValidEmail ? customerEmail : 'Chưa cập nhật',
+                  projectName: loc.location_name || ''
+                }))
+              } catch (resetErr: any) {
+                res.statusCode = 500
+                res.setHeader('Content-Type', 'application/json; charset=utf-8')
+                res.end(JSON.stringify({ success: false, message: resetErr.message }))
+              } finally {
+                await connection.end()
+              }
               return
             }
 
@@ -2060,6 +2183,9 @@ function mysqlSimuPlugin(): Plugin {
               await connection.execute('ALTER TABLE telemetry_data ADD COLUMN control TEXT DEFAULT NULL')
             } catch {}
             try {
+              await connection.execute('ALTER TABLE telemetry_data ADD COLUMN setup TEXT DEFAULT NULL')
+            } catch {}
+            try {
               await connection.execute('ALTER TABLE telemetry_data DROP COLUMN note')
             } catch {}
 
@@ -2083,6 +2209,7 @@ function mysqlSimuPlugin(): Plugin {
                 t.raw_data,
                 t.meter,
                 t.control,
+                t.setup,
                 DATE_FORMAT(t.recorded_at, '%Y-%m-%d %H:%i:%s') AS recorded_at,
                 DATE_FORMAT(t.recorded_at, '%H:%i %d/%m') AS time_label
               FROM telemetry_data t
@@ -2177,13 +2304,16 @@ function mysqlSimuPlugin(): Plugin {
           req.on('end', async () => {
             let connection: mysql.Connection | null = null
             try {
-              const { meter, control, device_ids } = JSON.parse(body || '{}')
+              const { meter, control, setup, device_ids } = JSON.parse(body || '{}')
               connection = await mysql.createConnection(mysqlConfig)
               try {
                 await connection.execute('ALTER TABLE telemetry_data ADD COLUMN meter TEXT DEFAULT NULL')
               } catch {}
               try {
                 await connection.execute('ALTER TABLE telemetry_data ADD COLUMN control TEXT DEFAULT NULL')
+              } catch {}
+              try {
+                await connection.execute('ALTER TABLE telemetry_data ADD COLUMN setup TEXT DEFAULT NULL')
               } catch {}
               const targetIds: number[] = Array.isArray(device_ids) && device_ids.length > 0
                 ? device_ids.map((id: any) => Number(id)).filter((n: number) => !Number.isNaN(n) && n > 0)
@@ -2198,6 +2328,10 @@ function mysqlSimuPlugin(): Plugin {
                 setClauses.push('control = ?')
                 values.push(control !== null && String(control).trim() !== '' ? String(control).trim() : null)
               }
+              if (setup !== undefined) {
+                setClauses.push('setup = ?')
+                values.push(setup !== null && String(setup).trim() !== '' ? String(setup).trim() : null)
+              }
               if (setClauses.length > 0 && targetIds.length > 0) {
                 const placeholders = targetIds.map(() => '?').join(',')
                 await connection.execute(
@@ -2206,7 +2340,7 @@ function mysqlSimuPlugin(): Plugin {
                 )
               }
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
-              res.end(JSON.stringify({ success: true, message: 'Đã lưu cột meter / control thành công', device_ids: targetIds, meter, control }))
+              res.end(JSON.stringify({ success: true, message: 'Đã lưu cột meter / control / setup thành công', device_ids: targetIds, meter, control, setup }))
             } catch (err: any) {
               res.statusCode = 500
               res.setHeader('Content-Type', 'application/json; charset=utf-8')

@@ -584,6 +584,63 @@ export const DashOperate: React.FC = () => {
     );
   };
 
+  // Hiển thị tối đa 5 hàng và nửa hàng tiếp theo (5.5 hàng) trong các cột Ghi chú, Đo lường, Công tắc, Dải nhiệt độ
+  const NOTE_VIEW_ROW_H = 22;
+  const NOTE_VIEW_GAP = 3;
+  const NOTE_VIEW_MAX_H = 2 + 4 + 5 * (NOTE_VIEW_ROW_H + NOTE_VIEW_GAP) + Math.floor(NOTE_VIEW_ROW_H / 2); // 142px
+
+  const NOTE_EDIT_ROW_H = 24;
+  const NOTE_EDIT_GAP = 4;
+  const NOTE_EDIT_MAX_H = 2 + 4 + 5 * (NOTE_EDIT_ROW_H + NOTE_EDIT_GAP) + Math.floor(NOTE_EDIT_ROW_H / 2); // 158px
+
+  const COL_ITEM_ROW_H = 24;
+  const COL_ITEM_GAP = 3;
+  const COL_ITEM_MAX_H = 5 * (COL_ITEM_ROW_H + COL_ITEM_GAP) + Math.floor(COL_ITEM_ROW_H / 2); // 147px
+
+  const getDeviceRowHeightPx = (
+    dev: TelemetryDeviceRow,
+    histRows: TelemetryDeviceRow[],
+    mCols: string[]
+  ): number => {
+    const rawMeter = resolveDeviceMeterRaw(dev, histRows);
+    const rawControl = resolveDeviceControlRaw(dev, histRows);
+    const rawSetup = resolveDeviceSetupRaw(dev, histRows);
+    const meterCount = parseMColList(rawMeter).length;
+    const controlCount = parseMColList(rawControl).length;
+    const setupCount = parseMColList(rawSetup).length;
+    const displayMCols = mCols.length > 0 ? mCols : ['m1', 'm2', 'm3'];
+    const parsedMap: Record<string, string> = {
+      ...parseMeterControlMap(rawMeter),
+      ...parseMeterControlMap(rawControl),
+      ...parseMeterControlMap(rawSetup)
+    };
+    const noteCount = displayMCols.filter(
+      (mKey) => (parsedMap[mKey.toLowerCase()] || parsedMap[mKey] || '').trim() !== ''
+    ).length;
+
+    const isEditing = editingNoteDevId === dev.device_id;
+    const noteNeededH = isEditing
+      ? Math.min(
+          10 + Math.max(displayMCols.length, 1) * NOTE_EDIT_ROW_H + Math.max(displayMCols.length - 1, 0) * NOTE_EDIT_GAP,
+          NOTE_EDIT_MAX_H
+        )
+      : noteCount > 0
+        ? Math.min(
+            10 + noteCount * NOTE_VIEW_ROW_H + Math.max(noteCount - 1, 0) * NOTE_VIEW_GAP,
+            NOTE_VIEW_MAX_H
+          )
+        : 32;
+
+    const colNeededH = (count: number) =>
+      count > 0
+        ? Math.min(count * COL_ITEM_ROW_H + Math.max(count - 1, 0) * COL_ITEM_GAP, COL_ITEM_MAX_H)
+        : 24;
+
+    const requiredBlockH = Math.max(noteNeededH, colNeededH(meterCount), colNeededH(controlCount), colNeededH(setupCount)) + 10;
+    const baseRowH = isEditing && histRows.length === 1 ? 86 : 52;
+    return Math.max(baseRowH, Math.ceil(requiredBlockH / Math.max(histRows.length, 1)));
+  };
+
   const getDeviceMColumns = (devKey: string, rows: any[]): string[] => {
     const maxDataM = getMaxMIndex(rows);
     const defaultCols = Array.from({ length: Math.max(3, maxDataM) }, (_, i) => `m${i + 1}`);
@@ -2318,10 +2375,7 @@ export const DashOperate: React.FC = () => {
                                                       : [dev, ...rawHistRows];
                                                     const histRows = sortRowsNewestFirst(combinedRows);
                                                     const isLastDev = devIdx === group.devices.length - 1;
-                                                    const rowHeight =
-                                                      editingNoteDevId === dev.device_id && histRows.length === 1
-                                                        ? '86px'
-                                                        : '52px';
+                                                    const rowHeight = `${getDeviceRowHeightPx(dev, histRows, mCols)}px`;
 
                                                     return histRows.map((mRow, rIdx) => {
                                                       const isLastHistRow = rIdx === histRows.length - 1;
@@ -2598,8 +2652,6 @@ export const DashOperate: React.FC = () => {
                                                                     const displayMCols =
                                                                       mCols.length > 0 ? mCols : ['m1', 'm2', 'm3'];
                                                                     const isEditing = editingNoteDevId === dev.device_id;
-                                                                    const noteBoxMaxH =
-                                                                      Math.min(Math.max(histRows.length, 1), 5) * 52 - 10;
 
                                                                     if (isEditing) {
                                                                       return (
@@ -2615,15 +2667,16 @@ export const DashOperate: React.FC = () => {
                                                                           <div
                                                                             style={{
                                                                               width: '182px',
-                                                                              maxHeight: `${Math.max(noteBoxMaxH, 76)}px`,
+                                                                              maxHeight: `${NOTE_EDIT_MAX_H}px`,
                                                                               padding: '4px 6px',
                                                                               borderRadius: '6px',
                                                                               border: '1px solid #93c5fd',
-                                                                              overflowY: 'auto',
+                                                                              overflowY:
+                                                                                displayMCols.length > 5 ? 'auto' : 'hidden',
                                                                               boxSizing: 'border-box',
                                                                               display: 'flex',
                                                                               flexDirection: 'column',
-                                                                              gap: '4px'
+                                                                              gap: `${NOTE_EDIT_GAP}px`
                                                                             }}
                                                                           >
                                                                             {displayMCols.map((mKey) => {
@@ -2638,7 +2691,10 @@ export const DashOperate: React.FC = () => {
                                                                                   style={{
                                                                                     display: 'flex',
                                                                                     alignItems: 'center',
-                                                                                    gap: '5px'
+                                                                                    gap: '5px',
+                                                                                    height: `${NOTE_EDIT_ROW_H}px`,
+                                                                                    flexShrink: 0,
+                                                                                    boxSizing: 'border-box'
                                                                                   }}
                                                                                 >
                                                                                   <span
@@ -2803,20 +2859,23 @@ export const DashOperate: React.FC = () => {
                                                                           title="Nhấn để mở cửa sổ xem chi tiết cấu hình ghi chú (JSON)"
                                                                           style={{
                                                                             width: '188px',
-                                                                            maxHeight: `${noteBoxMaxH}px`,
+                                                                            maxHeight: `${NOTE_VIEW_MAX_H}px`,
                                                                             padding: '4px 6px',
                                                                             borderRadius: '6px',
                                                                             border: '1px solid #cbd5e1',
                                                                             color: '#000000',
                                                                             fontSize: '0.73rem',
                                                                             lineHeight: 1.35,
-                                                                            overflowY: 'auto',
+                                                                            overflowY:
+                                                                              mappedEntries.length === 0 || mappedEntries.length > 5
+                                                                                ? 'auto'
+                                                                                : 'hidden',
                                                                             cursor: 'pointer',
                                                                             textAlign: 'left',
                                                                             boxSizing: 'border-box',
                                                                             display: 'flex',
                                                                             flexDirection: 'column',
-                                                                            gap: '3px'
+                                                                            gap: `${NOTE_VIEW_GAP}px`
                                                                           }}
                                                                         >
                                                                           {mappedEntries.length > 0 ? (
@@ -2828,9 +2887,12 @@ export const DashOperate: React.FC = () => {
                                                                                   alignItems: 'center',
                                                                                   justifyContent: 'space-between',
                                                                                   gap: '6px',
-                                                                                  padding: '1px 5px',
+                                                                                  height: `${NOTE_VIEW_ROW_H}px`,
+                                                                                  flexShrink: 0,
+                                                                                  padding: '0 5px',
                                                                                   borderRadius: '4px',
-                                                                                  border: '1px solid #e2e8f0'
+                                                                                  border: '1px solid #e2e8f0',
+                                                                                  boxSizing: 'border-box'
                                                                                 }}
                                                                               >
                                                                                 <span
@@ -2934,8 +2996,6 @@ export const DashOperate: React.FC = () => {
                                                                     const rawMeter = resolveDeviceMeterRaw(dev, histRows);
                                                                     const meterMap = parseMeterControlMap(rawMeter);
                                                                     const meterCols = parseMColList(rawMeter);
-                                                                    const colBoxMaxH =
-                                                                      Math.min(Math.max(histRows.length, 1), 5) * 52 - 10;
                                                                     if (meterCols.length === 0) {
                                                                       const fallbackMeterText = normalizeMeterControlValue(rawMeter);
                                                                       if (fallbackMeterText) {
@@ -2977,11 +3037,11 @@ export const DashOperate: React.FC = () => {
                                                                     return (
                                                                       <div
                                                                         style={{
-                                                                          maxHeight: `${colBoxMaxH}px`,
-                                                                          overflowY: 'auto',
+                                                                          maxHeight: `${COL_ITEM_MAX_H}px`,
+                                                                          overflowY: meterCols.length > 5 ? 'auto' : 'hidden',
                                                                           display: 'flex',
                                                                           flexDirection: 'column',
-                                                                          gap: '3px',
+                                                                          gap: `${COL_ITEM_GAP}px`,
                                                                           boxSizing: 'border-box'
                                                                         }}
                                                                       >
@@ -3001,9 +3061,12 @@ export const DashOperate: React.FC = () => {
                                                                                   ? 'space-between'
                                                                                   : 'center',
                                                                                 gap: '6px',
-                                                                                padding: '2px 6px',
+                                                                                height: `${COL_ITEM_ROW_H}px`,
+                                                                                flexShrink: 0,
+                                                                                padding: '0 6px',
                                                                                 borderRadius: '5px',
-                                                                                border: '1px solid #bfdbfe'
+                                                                                border: '1px solid #bfdbfe',
+                                                                                boxSizing: 'border-box'
                                                                               }}
                                                                               title={label ? `${mc}: ${label}` : mc}
                                                                             >
@@ -3078,8 +3141,6 @@ export const DashOperate: React.FC = () => {
                                                                     const rawControl = resolveDeviceControlRaw(dev, histRows);
                                                                     const controlMap = parseMeterControlMap(rawControl);
                                                                     const controlCols = parseMColList(rawControl);
-                                                                    const colBoxMaxH =
-                                                                      Math.min(Math.max(histRows.length, 1), 5) * 52 - 10;
                                                                     if (controlCols.length === 0) {
                                                                       const fallbackText = normalizeMeterControlValue(rawControl);
                                                                       if (fallbackText) {
@@ -3121,11 +3182,11 @@ export const DashOperate: React.FC = () => {
                                                                     return (
                                                                       <div
                                                                         style={{
-                                                                          maxHeight: `${colBoxMaxH}px`,
-                                                                          overflowY: 'auto',
+                                                                          maxHeight: `${COL_ITEM_MAX_H}px`,
+                                                                          overflowY: controlCols.length > 5 ? 'auto' : 'hidden',
                                                                           display: 'flex',
                                                                           flexDirection: 'column',
-                                                                          gap: '3px',
+                                                                          gap: `${COL_ITEM_GAP}px`,
                                                                           boxSizing: 'border-box'
                                                                         }}
                                                                       >
@@ -3145,9 +3206,12 @@ export const DashOperate: React.FC = () => {
                                                                                   ? 'space-between'
                                                                                   : 'center',
                                                                                 gap: '6px',
-                                                                                padding: '2px 6px',
+                                                                                height: `${COL_ITEM_ROW_H}px`,
+                                                                                flexShrink: 0,
+                                                                                padding: '0 6px',
                                                                                 borderRadius: '5px',
-                                                                                border: '1px solid #fde68a'
+                                                                                border: '1px solid #fde68a',
+                                                                                boxSizing: 'border-box'
                                                                               }}
                                                                               title={label ? `${cc}: ${label}` : cc}
                                                                             >
@@ -3222,8 +3286,6 @@ export const DashOperate: React.FC = () => {
                                                                     const rawSetup = resolveDeviceSetupRaw(dev, histRows);
                                                                     const setupMap = parseMeterControlMap(rawSetup);
                                                                     const setupCols = parseMColList(rawSetup);
-                                                                    const colBoxMaxH =
-                                                                      Math.min(Math.max(histRows.length, 1), 5) * 52 - 10;
                                                                     if (setupCols.length === 0) {
                                                                       const fallbackText = normalizeMeterControlValue(rawSetup);
                                                                       if (fallbackText) {
@@ -3265,11 +3327,11 @@ export const DashOperate: React.FC = () => {
                                                                     return (
                                                                       <div
                                                                         style={{
-                                                                          maxHeight: `${colBoxMaxH}px`,
-                                                                          overflowY: 'auto',
+                                                                          maxHeight: `${COL_ITEM_MAX_H}px`,
+                                                                          overflowY: setupCols.length > 5 ? 'auto' : 'hidden',
                                                                           display: 'flex',
                                                                           flexDirection: 'column',
-                                                                          gap: '3px',
+                                                                          gap: `${COL_ITEM_GAP}px`,
                                                                           boxSizing: 'border-box'
                                                                         }}
                                                                       >
@@ -3289,9 +3351,12 @@ export const DashOperate: React.FC = () => {
                                                                                   ? 'space-between'
                                                                                   : 'center',
                                                                                 gap: '6px',
-                                                                                padding: '2px 6px',
+                                                                                height: `${COL_ITEM_ROW_H}px`,
+                                                                                flexShrink: 0,
+                                                                                padding: '0 6px',
                                                                                 borderRadius: '5px',
-                                                                                border: '1px solid #a7f3d0'
+                                                                                border: '1px solid #a7f3d0',
+                                                                                boxSizing: 'border-box'
                                                                               }}
                                                                               title={label ? `${sc}: ${label}` : sc}
                                                                             >
@@ -3581,10 +3646,7 @@ export const DashOperate: React.FC = () => {
                                                         : [dev, ...rawHistRows];
                                                       const histRows = sortRowsNewestFirst(combinedRows);
                                                       const isLastDev = devIdx === group.devices.length - 1;
-                                                      const rowHeight =
-                                                        editingNoteDevId === dev.device_id && histRows.length === 1
-                                                          ? '86px'
-                                                          : '52px';
+                                                      const rowHeight = `${getDeviceRowHeightPx(dev, histRows, mCols)}px`;
 
                                                       return histRows.map((mRow, rIdx) => {
                                                         const mVals = extractMValues(mRow);
