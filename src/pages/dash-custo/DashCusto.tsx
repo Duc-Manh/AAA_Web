@@ -205,7 +205,7 @@ export const DashCusto: React.FC = () => {
         await fetchProjects();
         const hasEmail = Boolean(
           data.emailSent ??
-            (targetItem.email && targetItem.email.includes('@') && targetItem.email !== 'Chưa cập nhật')
+          (targetItem.email && targetItem.email.includes('@') && targetItem.email !== 'Chưa cập nhật')
         );
         setResettingPassItem(null);
         setCopiedCreatedPass(false);
@@ -3005,8 +3005,8 @@ export const DashCusto: React.FC = () => {
             <p style={{ margin: '0 0 18px', fontSize: '0.78rem', color: '#64748b', lineHeight: 1.5 }}>
               {createdAccountInfo.hasEmail
                 ? (createdAccountInfo.mode === 'reset'
-                    ? '• Mật khẩu cũ đã được vô hiệu hoá. Hệ thống đã tự động gửi mật khẩu mới về email của khách hàng.'
-                    : '• Hệ thống đã gửi tự động tài khoản và mật khẩu trên về email của khách hàng.')
+                  ? '• Mật khẩu cũ đã được vô hiệu hoá. Hệ thống đã tự động gửi mật khẩu mới về email của khách hàng.'
+                  : '• Hệ thống đã gửi tự động tài khoản và mật khẩu trên về email của khách hàng.')
                 : '• Dự án chưa có email khách hàng — hãy sao chép mật khẩu này để bàn giao thủ công.'}
               <br />
               • Mật khẩu đã được mã hoá Bcrypt một chiều trong cơ sở dữ liệu và chỉ hiển thị đầy đủ một lần tại đây.

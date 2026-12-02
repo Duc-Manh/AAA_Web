@@ -792,32 +792,38 @@ export const DashProject: React.FC = () => {
               overflow: 'hidden'
             }}
           >
-            <div style={{ overflowX: 'auto' }}>
+            <div
+              style={{
+                overflowX: 'auto',
+                overflowY: 'auto',
+                maxHeight: 'min(520px, calc(100vh - 320px))'
+              }}
+            >
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '60px', textAlign: 'center' }}>
+                <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc' }}>
+                  <tr style={{ background: '#f8fafc' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '60px', textAlign: 'center', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       STT
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '150px' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '150px', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       LOẠI CÔNG TRÌNH
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '220px' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '220px', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       TÊN DỰ ÁN
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '240px' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '240px', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       HỆ THỐNG TRIỂN KHAI
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '140px' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, minWidth: '140px', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       ĐỊA ĐIỂM TRIỂN KHAI
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '120px', textAlign: 'center' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '120px', textAlign: 'center', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       NĂM TRIỂN KHAI
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '110px', textAlign: 'center' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '110px', textAlign: 'center', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       HÌNH ẢNH
                     </th>
-                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '150px', textAlign: 'center' }}>
+                    <th style={{ padding: '14px 16px', fontSize: '0.82rem', color: '#475569', fontWeight: 600, width: '150px', textAlign: 'center', position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
                       TRẠNG THÁI
                     </th>
                     <th
@@ -827,7 +833,12 @@ export const DashProject: React.FC = () => {
                         color: '#475569',
                         fontWeight: 600,
                         width: '180px',
-                        textAlign: 'center'
+                        textAlign: 'center',
+                        position: 'sticky',
+                        top: 0,
+                        zIndex: 2,
+                        background: '#f8fafc',
+                        boxShadow: 'inset 0 -1px 0 #e2e8f0'
                       }}
                     >
                       THAO TÁC

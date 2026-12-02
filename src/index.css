@@ -1877,7 +1877,7 @@ textarea {
 }
 
 .projects-carousel-track.auto-scroll-active {
-  animation: scrollProjectsLeft 32s linear infinite;
+  animation: scrollProjectsLeft 75s linear infinite;
   will-change: transform;
 }
 

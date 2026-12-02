@@ -987,7 +987,14 @@ export const Home: React.FC = () => {
               Đang tải danh sách dự án...
             </div>
           ) : (
-            <div className={`projects-carousel-track ${heroProjects.length > 3 ? 'auto-scroll-active' : ''}`}>
+            <div
+              className={`projects-carousel-track ${heroProjects.length > 3 ? 'auto-scroll-active' : ''}`}
+              style={
+                heroProjects.length > 3
+                  ? { animationDuration: `${Math.max(60, heroProjects.length * 14)}s` }
+                  : undefined
+              }
+            >
               {(heroProjects.length > 3 ? [...heroProjects, ...heroProjects] : heroProjects).filter(Boolean).map((project, idx) => (
                 <div key={`${project.id}-${idx}`} className="project-card-container">
                   {/* Khung con 1 (khung trên): Chứa hình ảnh dự án */}
