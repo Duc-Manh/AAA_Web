@@ -634,7 +634,14 @@ export const EmployOperate: React.FC = () => {
         ? Math.min(count * COL_ITEM_ROW_H + Math.max(count - 1, 0) * COL_ITEM_GAP, COL_ITEM_MAX_H)
         : 24;
 
-    const requiredBlockH = Math.max(noteNeededH, colNeededH(meterCount), colNeededH(controlCount), colNeededH(setupCount)) + 10;
+    const INFO_COL_MIN_H = 136;
+    const requiredBlockH = Math.max(
+      INFO_COL_MIN_H,
+      noteNeededH,
+      colNeededH(meterCount),
+      colNeededH(controlCount),
+      colNeededH(setupCount)
+    ) + 10;
     const baseRowH = isEditing && histRows.length === 1 ? 86 : 52;
     return Math.max(baseRowH, Math.ceil(requiredBlockH / Math.max(histRows.length, 1)));
   };
@@ -1946,8 +1953,8 @@ export const EmployOperate: React.FC = () => {
                                         });
                                         const mCols = getDeviceMColumns(primaryDevKey, allGroupRows);
 
-                                        // Độ rộng cố định của 11 cột bên trái để neo sticky khi cuộn ngang các cột m
-                                        const leftColsWidth = 64 + 136 + 180 + 96 + 256 + 96 + 96 + 96 + 96 + 104 + 100; // 1320px
+                                        // Độ rộng cố định của 8 cột bên trái để neo sticky khi cuộn ngang các cột m
+                                        const leftColsWidth = 220 + 256 + 96 + 96 + 96 + 96 + 104 + 100; // 1064px
                                         const mTotalWidth = Math.max(mCols.length, 1) * 72;
                                         // Nếu số cột m > 3 thì hiển thị 3 cột và 1 nửa cột tiếp theo (3.5 * 72 = 252px)
                                         const mVisibleWidth = mCols.length > 3 ? 252 : mTotalWidth;
@@ -2007,78 +2014,24 @@ export const EmployOperate: React.FC = () => {
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
                                                       padding: '0 10px',
-                                                      width: '64px',
-                                                      minWidth: '64px',
-                                                      maxWidth: '64px',
+                                                      width: '220px',
+                                                      minWidth: '220px',
+                                                      maxWidth: '220px',
                                                       whiteSpace: 'nowrap',
                                                       boxSizing: 'border-box'
                                                     }}
                                                   >
-                                                    ID
+                                                    Thông tin thiết bị
                                                   </th>
                                                   <th
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '64px',
+                                                      left: '220px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
-                                                      padding: '0 10px',
-                                                      width: '136px',
-                                                      minWidth: '136px',
-                                                      maxWidth: '136px',
-                                                      whiteSpace: 'nowrap',
-                                                      boxSizing: 'border-box'
-                                                    }}
-                                                  >
-                                                    Mã thiết bị
-                                                  </th>
-                                                  <th
-                                                    style={{
-                                                      position: 'sticky',
-                                                      top: 0,
-                                                      left: '200px',
-                                                      zIndex: 4,
-                                                      backgroundColor: '#eff6ff',
-                                                      borderBottom: '1px solid #dbeafe',
-                                                      padding: '0 10px',
-                                                      width: '180px',
-                                                      minWidth: '180px',
-                                                      maxWidth: '180px',
-                                                      whiteSpace: 'nowrap',
-                                                      boxSizing: 'border-box'
-                                                    }}
-                                                  >
-                                                    TÊN IOT GATEWAY
-                                                  </th>
-                                                  <th
-                                                    style={{
-                                                      position: 'sticky',
-                                                      top: 0,
-                                                      left: '380px',
-                                                      zIndex: 4,
-                                                      backgroundColor: '#eff6ff',
-                                                      borderBottom: '1px solid #dbeafe',
-                                                      padding: '0 8px',
-                                                      textAlign: 'center',
-                                                      width: '96px',
-                                                      minWidth: '96px',
-                                                      maxWidth: '96px',
-                                                      whiteSpace: 'nowrap',
-                                                      boxSizing: 'border-box'
-                                                    }}
-                                                  >
-                                                    Trạng thái
-                                                  </th>
-                                                  <th
-                                                    style={{
-                                                      position: 'sticky',
-                                                      top: 0,
-                                                      left: '476px',
-                                                      zIndex: 4,
-                                                      backgroundColor: '#eff6ff',
-                                                      borderBottom: '1px solid #dbeafe',
+                                                      borderLeft: '1px solid #dbeafe',
                                                       padding: '0 10px',
                                                       textAlign: 'center',
                                                       width: '256px',
@@ -2094,7 +2047,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '732px',
+                                                      left: '476px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2114,7 +2067,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '828px',
+                                                      left: '572px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2134,7 +2087,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '924px',
+                                                      left: '668px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2154,7 +2107,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '1020px',
+                                                      left: '764px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2174,7 +2127,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '1116px',
+                                                      left: '860px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2194,7 +2147,7 @@ export const EmployOperate: React.FC = () => {
                                                     style={{
                                                       position: 'sticky',
                                                       top: 0,
-                                                      left: '1220px',
+                                                      left: '964px',
                                                       zIndex: 4,
                                                       backgroundColor: '#eff6ff',
                                                       borderBottom: '1px solid #dbeafe',
@@ -2314,7 +2267,7 @@ export const EmployOperate: React.FC = () => {
                                                 {group.devices.length === 0 ? (
                                                   <tr>
                                                     <td
-                                                      colSpan={11}
+                                                      colSpan={8}
                                                       style={{ height: '52px', padding: '0 20px', textAlign: 'center', color: '#94a3b8' }}
                                                     >
                                                       Dự án này chưa có thiết bị nào truyền dữ liệu
@@ -2363,7 +2316,7 @@ export const EmployOperate: React.FC = () => {
                                                         >
                                                           {rIdx === 0 && (
                                                             <>
-                                                              {/* ID */}
+                                                              {/* Thông tin thiết bị (ID, Mã thiết bị, Tên IoT Gateway, Trạng thái) */}
                                                               <td
                                                                 rowSpan={histRows.length}
                                                                 style={{
@@ -2374,12 +2327,10 @@ export const EmployOperate: React.FC = () => {
                                                                   verticalAlign: 'top',
                                                                   borderBottom: devCellBorderBottom,
                                                                   padding: '6px 10px',
-                                                                  fontWeight: 700,
                                                                   color: '#000000',
-                                                                  width: '64px',
-                                                                  minWidth: '64px',
-                                                                  maxWidth: '64px',
-                                                                  whiteSpace: 'nowrap',
+                                                                  width: '220px',
+                                                                  minWidth: '220px',
+                                                                  maxWidth: '220px',
                                                                   boxSizing: 'border-box'
                                                                 }}
                                                               >
@@ -2389,169 +2340,175 @@ export const EmployOperate: React.FC = () => {
                                                                     top: '44px',
                                                                     minHeight:
                                                                       histRows.length === 1
-                                                                        ? '38px'
-                                                                        : `${Math.min(histRows.length, 5) * 52 - 12}px`,
-                                                                    display: 'flex',
-                                                                    alignItems: 'center'
-                                                                  }}
-                                                                >
-                                                                  #{dev.device_id}
-                                                                </div>
-                                                              </td>
-
-                                                              {/* Mã thiết bị */}
-                                                              <td
-                                                                rowSpan={histRows.length}
-                                                                style={{
-                                                                  position: 'sticky',
-                                                                  left: '64px',
-                                                                  zIndex: 3,
-                                                                  backgroundColor: '#ffffff',
-                                                                  verticalAlign: 'top',
-                                                                  borderBottom: devCellBorderBottom,
-                                                                  padding: '6px 10px',
-                                                                  color: '#000000',
-                                                                  width: '136px',
-                                                                  minWidth: '136px',
-                                                                  maxWidth: '136px',
-                                                                  whiteSpace: 'nowrap',
-                                                                  boxSizing: 'border-box'
-                                                                }}
-                                                              >
-                                                                <div
-                                                                  style={{
-                                                                    position: 'sticky',
-                                                                    top: '44px',
-                                                                    minHeight:
-                                                                      histRows.length === 1
-                                                                        ? '38px'
-                                                                        : `${Math.min(histRows.length, 5) * 52 - 12}px`,
-                                                                    display: 'flex',
-                                                                    alignItems: 'center'
-                                                                  }}
-                                                                >
-                                                                  <span
-                                                                    style={{
-                                                                      display: 'inline-block',
-                                                                      padding: '3px 8px',
-                                                                      color: '#000000',
-                                                                      borderRadius: '6px',
-                                                                      fontFamily: 'monospace',
-                                                                      fontWeight: 700,
-                                                                      fontSize: '0.8rem',
-                                                                      border: '1px solid #bfdbfe'
-                                                                    }}
-                                                                  >
-                                                                    {dev.device_code}
-                                                                  </span>
-                                                                </div>
-                                                              </td>
-
-                                                              {/* Tên IOT GATEWAY */}
-                                                              <td
-                                                                rowSpan={histRows.length}
-                                                                style={{
-                                                                  position: 'sticky',
-                                                                  left: '200px',
-                                                                  zIndex: 3,
-                                                                  backgroundColor: '#ffffff',
-                                                                  verticalAlign: 'top',
-                                                                  borderBottom: devCellBorderBottom,
-                                                                  padding: '6px 10px',
-                                                                  fontWeight: 600,
-                                                                  color: '#000000',
-                                                                  width: '180px',
-                                                                  minWidth: '180px',
-                                                                  maxWidth: '180px',
-                                                                  whiteSpace: 'nowrap',
-                                                                  overflow: 'hidden',
-                                                                  textOverflow: 'ellipsis',
-                                                                  boxSizing: 'border-box'
-                                                                }}
-                                                              >
-                                                                <div
-                                                                  style={{
-                                                                    position: 'sticky',
-                                                                    top: '44px',
-                                                                    minHeight:
-                                                                      histRows.length === 1
-                                                                        ? '38px'
+                                                                        ? '120px'
                                                                         : `${Math.min(histRows.length, 5) * 52 - 12}px`,
                                                                     display: 'flex',
                                                                     flexDirection: 'column',
                                                                     justifyContent: 'center',
+                                                                    gap: '5px',
                                                                     overflow: 'hidden'
                                                                   }}
                                                                 >
+                                                                  {/* Hàng 1: ID */}
                                                                   <div
                                                                     style={{
-                                                                      whiteSpace: 'nowrap',
-                                                                      overflow: 'hidden',
-                                                                      textOverflow: 'ellipsis'
-                                                                    }}
-                                                                  >
-                                                                    {dev.device_name}
-                                                                  </div>
-                                                                  <div
-                                                                    style={{
-                                                                      fontSize: '0.7rem',
-                                                                      color: '#000000',
-                                                                      marginTop: '2px'
-                                                                    }}
-                                                                  >
-                                                                    Modbus #{dev.slave_address}{' '}
-                                                                    {dev.floor ? `(${dev.floor})` : ''}
-                                                                  </div>
-                                                                </div>
-                                                              </td>
-
-                                                              {/* Trạng thái */}
-                                                              <td
-                                                                rowSpan={histRows.length}
-                                                                style={{
-                                                                  position: 'sticky',
-                                                                  left: '380px',
-                                                                  zIndex: 3,
-                                                                  backgroundColor: '#ffffff',
-                                                                  verticalAlign: 'top',
-                                                                  borderBottom: devCellBorderBottom,
-                                                                  padding: '6px 8px',
-                                                                  textAlign: 'center',
-                                                                  color: '#000000',
-                                                                  width: '96px',
-                                                                  minWidth: '96px',
-                                                                  maxWidth: '96px',
-                                                                  whiteSpace: 'nowrap',
-                                                                  boxSizing: 'border-box'
-                                                                }}
-                                                              >
-                                                                <div
-                                                                  style={{
-                                                                    position: 'sticky',
-                                                                    top: '44px',
-                                                                    minHeight:
-                                                                      histRows.length === 1
-                                                                        ? '38px'
-                                                                        : `${Math.min(histRows.length, 5) * 52 - 12}px`,
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    justifyContent: 'center'
-                                                                  }}
-                                                                >
-                                                                  <span
-                                                                    style={{
-                                                                      display: 'inline-flex',
+                                                                      display: 'flex',
                                                                       alignItems: 'center',
-                                                                      gap: '3px',
-                                                                      padding: '2px 7px',
-                                                                      borderRadius: '6px',
-                                                                      color: '#000000',
-                                                                      fontSize: '0.7rem',
-                                                                      fontWeight: 600
+                                                                      justifyContent: 'space-between',
+                                                                      gap: '6px',
+                                                                      lineHeight: 1.2
                                                                     }}
                                                                   >
-                                                                    <CheckCircle2 size={11} /> Online
-                                                                  </span>
+                                                                    <span
+                                                                      style={{
+                                                                        fontSize: '0.65rem',
+                                                                        fontWeight: 700,
+                                                                        color: '#64748b',
+                                                                        textTransform: 'uppercase',
+                                                                        whiteSpace: 'nowrap'
+                                                                      }}
+                                                                    >
+                                                                      ID
+                                                                    </span>
+                                                                    <span style={{ fontWeight: 700, fontSize: '0.8rem', color: '#000000' }}>
+                                                                      #{dev.device_id}
+                                                                    </span>
+                                                                  </div>
+
+                                                                  {/* Hàng 2: MÃ THIẾT BỊ */}
+                                                                  <div
+                                                                    style={{
+                                                                      display: 'flex',
+                                                                      alignItems: 'center',
+                                                                      justifyContent: 'space-between',
+                                                                      gap: '6px',
+                                                                      lineHeight: 1.2
+                                                                    }}
+                                                                  >
+                                                                    <span
+                                                                      style={{
+                                                                        fontSize: '0.65rem',
+                                                                        fontWeight: 700,
+                                                                        color: '#64748b',
+                                                                        textTransform: 'uppercase',
+                                                                        whiteSpace: 'nowrap'
+                                                                      }}
+                                                                    >
+                                                                      MÃ THIẾT BỊ
+                                                                    </span>
+                                                                    <span
+                                                                      style={{
+                                                                        display: 'inline-block',
+                                                                        padding: '1px 7px',
+                                                                        color: '#000000',
+                                                                        borderRadius: '5px',
+                                                                        fontFamily: 'monospace',
+                                                                        fontWeight: 700,
+                                                                        fontSize: '0.76rem',
+                                                                        border: '1px solid #bfdbfe',
+                                                                        whiteSpace: 'nowrap',
+                                                                        overflow: 'hidden',
+                                                                        textOverflow: 'ellipsis',
+                                                                        maxWidth: '112px'
+                                                                      }}
+                                                                      title={dev.device_code}
+                                                                    >
+                                                                      {dev.device_code}
+                                                                    </span>
+                                                                  </div>
+
+                                                                  {/* Hàng 3: TÊN IOT GATEWAY */}
+                                                                  <div
+                                                                    style={{
+                                                                      display: 'flex',
+                                                                      flexDirection: 'column',
+                                                                      gap: '1px',
+                                                                      paddingTop: '3px',
+                                                                      paddingBottom: '3px',
+                                                                      borderTop: '1px dashed #e2e8f0',
+                                                                      borderBottom: '1px dashed #e2e8f0',
+                                                                      overflow: 'hidden'
+                                                                    }}
+                                                                  >
+                                                                    <span
+                                                                      style={{
+                                                                        fontSize: '0.63rem',
+                                                                        fontWeight: 700,
+                                                                        color: '#64748b',
+                                                                        textTransform: 'uppercase',
+                                                                        lineHeight: 1.15
+                                                                      }}
+                                                                    >
+                                                                      TÊN IOT GATEWAY
+                                                                    </span>
+                                                                    <div
+                                                                      style={{
+                                                                        fontWeight: 600,
+                                                                        fontSize: '0.78rem',
+                                                                        color: '#000000',
+                                                                        whiteSpace: 'nowrap',
+                                                                        overflow: 'hidden',
+                                                                        textOverflow: 'ellipsis',
+                                                                        lineHeight: 1.25
+                                                                      }}
+                                                                      title={dev.device_name}
+                                                                    >
+                                                                      {dev.device_name}
+                                                                    </div>
+                                                                    <div
+                                                                      style={{
+                                                                        fontSize: '0.68rem',
+                                                                        color: '#475569',
+                                                                        whiteSpace: 'nowrap',
+                                                                        overflow: 'hidden',
+                                                                        textOverflow: 'ellipsis',
+                                                                        lineHeight: 1.2
+                                                                      }}
+                                                                      title={`Modbus #${dev.slave_address}${dev.floor ? ` (${dev.floor})` : ''}`}
+                                                                    >
+                                                                      Modbus #{dev.slave_address}{' '}
+                                                                      {dev.floor ? `(${dev.floor})` : ''}
+                                                                    </div>
+                                                                  </div>
+
+                                                                  {/* Hàng 4: TRẠNG THÁI */}
+                                                                  <div
+                                                                    style={{
+                                                                      display: 'flex',
+                                                                      alignItems: 'center',
+                                                                      justifyContent: 'space-between',
+                                                                      gap: '6px',
+                                                                      lineHeight: 1.2
+                                                                    }}
+                                                                  >
+                                                                    <span
+                                                                      style={{
+                                                                        fontSize: '0.65rem',
+                                                                        fontWeight: 700,
+                                                                        color: '#64748b',
+                                                                        textTransform: 'uppercase',
+                                                                        whiteSpace: 'nowrap'
+                                                                      }}
+                                                                    >
+                                                                      TRẠNG THÁI
+                                                                    </span>
+                                                                    <span
+                                                                      style={{
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        gap: '3px',
+                                                                        padding: '1px 7px',
+                                                                        borderRadius: '6px',
+                                                                        backgroundColor: '#ecfdf5',
+                                                                        color: '#047857',
+                                                                        fontSize: '0.7rem',
+                                                                        fontWeight: 600,
+                                                                        whiteSpace: 'nowrap'
+                                                                      }}
+                                                                    >
+                                                                      <CheckCircle2 size={11} /> Online
+                                                                    </span>
+                                                                  </div>
                                                                 </div>
                                                               </td>
 
@@ -2560,11 +2517,12 @@ export const EmployOperate: React.FC = () => {
                                                                 rowSpan={histRows.length}
                                                                 style={{
                                                                   position: 'sticky',
-                                                                  left: '476px',
+                                                                  left: '220px',
                                                                   zIndex: 3,
                                                                   backgroundColor: '#ffffff',
                                                                   verticalAlign: 'top',
                                                                   borderBottom: devCellBorderBottom,
+                                                                  borderLeft: '1px solid #e2e8f0',
                                                                   padding: '4px 8px',
                                                                   textAlign: 'center',
                                                                   color: '#000000',
@@ -2924,7 +2882,7 @@ export const EmployOperate: React.FC = () => {
                                                                 rowSpan={histRows.length}
                                                                 style={{
                                                                   position: 'sticky',
-                                                                  left: '732px',
+                                                                  left: '476px',
                                                                   zIndex: 3,
                                                                   backgroundColor: '#ffffff',
                                                                   verticalAlign: 'top',
@@ -3071,7 +3029,7 @@ export const EmployOperate: React.FC = () => {
                                                                 rowSpan={histRows.length}
                                                                 style={{
                                                                   position: 'sticky',
-                                                                  left: '828px',
+                                                                  left: '572px',
                                                                   zIndex: 3,
                                                                   backgroundColor: '#ffffff',
                                                                   verticalAlign: 'top',
@@ -3218,7 +3176,7 @@ export const EmployOperate: React.FC = () => {
                                                                 rowSpan={histRows.length}
                                                                 style={{
                                                                   position: 'sticky',
-                                                                  left: '924px',
+                                                                  left: '668px',
                                                                   zIndex: 3,
                                                                   backgroundColor: '#ffffff',
                                                                   verticalAlign: 'top',
@@ -3365,7 +3323,7 @@ export const EmployOperate: React.FC = () => {
                                                                 rowSpan={histRows.length}
                                                                 style={{
                                                                   position: 'sticky',
-                                                                  left: '1020px',
+                                                                  left: '764px',
                                                                   zIndex: 3,
                                                                   backgroundColor: '#ffffff',
                                                                   verticalAlign: 'top',
@@ -3432,7 +3390,7 @@ export const EmployOperate: React.FC = () => {
                                                           <td
                                                             style={{
                                                               position: 'sticky',
-                                                              left: '1116px',
+                                                              left: '860px',
                                                               zIndex: 3,
                                                               borderBottom: cellBorderBottom,
                                                               borderLeft: '1px solid #e2e8f0',
@@ -3477,7 +3435,7 @@ export const EmployOperate: React.FC = () => {
                                                           <td
                                                             style={{
                                                               position: 'sticky',
-                                                              left: '1220px',
+                                                              left: '964px',
                                                               zIndex: 3,
                                                               borderBottom: cellBorderBottom,
                                                               borderLeft: '1px solid #e2e8f0',
