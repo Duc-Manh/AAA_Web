@@ -62,7 +62,7 @@ export const Privacy: React.FC = () => {
               Tuyên bố cam kết quyền riêng tư
             </h3>
             <p style={{ color: '#475569', fontSize: '0.95rem', lineHeight: 1.7, margin: 0 }}>
-              Công Ty TNHH Công Nghệ Thông Tin 3AHOME Việt Nam coi trọng sự riêng tư và bảo mật thông tin cá nhân của quý khách hàng, đối tác và người dùng ứng dụng di động <strong>Smart IOT</strong>. Chính sách này mô tả chi tiết cách thức chúng tôi thu thập, sử dụng, lưu trữ và bảo vệ dữ liệu khi bạn truy cập website hoặc sử dụng các giải pháp của chúng tôi.
+              Công Ty TNHH Công Nghệ Thông Tin 3AHOME Việt Nam coi trọng sự riêng tư và an ninh dữ liệu cá nhân của quý khách hàng, đối tác và người dùng hệ sinh thái <strong>Smart IOT (Web, Desktop & Mobile)</strong>. Chính sách này được xây dựng tuân thủ <strong>Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15</strong>, <strong>Nghị định 356/2025/NĐ-CP</strong> và <strong>Luật An ninh mạng số 116/2025/QH15</strong> của nước Cộng hoà Xã hội Chủ nghĩa Việt Nam, mô tả minh bạch cách chúng tôi thu thập, sử dụng, lưu trữ và bảo vệ dữ liệu.
             </p>
           </div>
 
@@ -186,9 +186,10 @@ export const Privacy: React.FC = () => {
               3AHOME áp dụng các biện pháp an ninh kỹ thuật và quản trị nghiêm ngặt để bảo vệ an toàn cho dữ liệu người dùng:
             </p>
             <ul style={{ paddingLeft: '20px', color: '#475569', fontSize: '0.95rem', lineHeight: 1.8, margin: 0 }}>
-              <li>Toàn bộ dữ liệu truyền tải giữa thiết bị của bạn và máy chủ được mã hoá qua giao thức chuẩn HTTPS/TLS 1.3 và MQTT SSL.</li>
-              <li>Hạ tầng máy chủ được bảo vệ bởi hệ thống tường lửa (Firewall), hệ thống phòng chống tấn công DDoS và cơ chế phân quyền truy cập nghiêm ngặt.</li>
-              <li>Dữ liệu được lưu trữ an toàn tại các trung tâm dữ liệu đạt chuẩn Tier 3 và chỉ lưu giữ trong thời gian cần thiết để hoàn thành các mục đích đã công bố.</li>
+              <li>Toàn bộ dữ liệu truyền tải giữa thiết bị IoT Gateway, ứng dụng và máy chủ được mã hoá qua giao thức chuẩn HTTPS/TLS và MQTTS (SSL/TLS), không chuyển tiếp dữ liệu khách hàng qua các MQTT Broker công cộng bên ngoài.</li>
+              <li>Mọi API dữ liệu khách hàng, điều khiển thiết bị và kết nối thời gian thực (WebSocket) đều bắt buộc xác thực JWT và cô lập dữ liệu theo từng dự án (multi-tenant isolation).</li>
+              <li>Hạ tầng máy chủ và cơ sở dữ liệu được đặt tại Việt Nam, bảo vệ bởi tường lửa (Firewall), giới hạn tần suất (Rate Limiting), mã hoá mật khẩu một chiều (Bcrypt) và nhật ký kiểm toán truy cập.</li>
+              <li>Trong trường hợp phát sinh sự cố an ninh dữ liệu, 3AHOME cam kết kích hoạt quy trình ứng cứu, khắc phục và thông báo cho cơ quan chức năng cùng khách hàng bị ảnh hưởng trong vòng <strong>72 giờ</strong> theo quy định của Luật Bảo vệ dữ liệu cá nhân.</li>
             </ul>
           </div>
 
@@ -208,9 +209,10 @@ export const Privacy: React.FC = () => {
               5. Quyền của người dùng & Xoá dữ liệu (Account & Data Deletion)
             </h3>
             <p style={{ color: '#475569', fontSize: '0.95rem', lineHeight: 1.7, marginBottom: '12px' }}>
-              Theo chính sách bảo mật của Apple App Store và pháp luật về quyền riêng tư, bạn có đầy đủ các quyền sau đối với dữ liệu của mình:
+              Theo <strong>Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15</strong> và chính sách bảo mật nền tảng, chủ thể dữ liệu có đầy đủ các quyền sau đối với dữ liệu cá nhân và dữ liệu vận hành thiết bị của mình:
             </p>
             <ul style={{ paddingLeft: '20px', color: '#475569', fontSize: '0.95rem', lineHeight: 1.8, marginBottom: '16px' }}>
+              <li><strong>Quyền được biết & đồng ý / rút lại sự đồng ý:</strong> Được thông báo minh bạch trước khi xử lý dữ liệu và có quyền rút lại sự đồng ý cho phép thu thập, lưu trữ dữ liệu cảm biến hoặc hỗ trợ vận hành bất kỳ lúc nào.</li>
               <li><strong>Quyền truy cập & kiểm tra:</strong> Yêu cầu xem lại các thông tin cá nhân và lịch sử thiết bị mà 3AHOME đang lưu trữ.</li>
               <li><strong>Quyền chỉnh sửa:</strong> Yêu cầu điều chỉnh, cập nhật các thông tin không chính xác hoặc đã thay đổi.</li>
               <li><strong>Quyền xoá dữ liệu vĩnh viễn:</strong> Yêu cầu xoá toàn bộ thông tin cá nhân, tài khoản hoặc dữ liệu thiết bị khỏi máy chủ hệ thống.</li>

@@ -214,7 +214,7 @@ export const Login: React.FC = () => {
 
       const data = await res.json();
 
-      if (res.ok && data.success && data.user) {
+      if (res.ok && data.success && data.user && data.token) {
         setSuccessMessage('Đăng nhập thành công! Đang chuyển hướng...');
 
         // Xóa trạng thái đếm sai khi đăng nhập thành công
@@ -228,7 +228,7 @@ export const Login: React.FC = () => {
         setLockoutRemaining(0);
 
         // Lưu thông tin người dùng và JWT Token bảo mật vào localStorage
-        const jwtToken = data.token || ('auth_' + Date.now());
+        const jwtToken = String(data.token);
         localStorage.setItem(
           'aaa_admin_auth',
           JSON.stringify({
@@ -283,9 +283,9 @@ export const Login: React.FC = () => {
               data = { success: false, message: `Máy chủ phản hồi mã lỗi HTTP ${res.status}` };
             }
             setIsLoading(false);
-            if (data.success) {
+            if (data.success && data.token) {
               setSuccessMessage('Đăng nhập Google thành công! Đang chuyển hướng...');
-              const jwtToken = data.token || ('auth_' + Date.now());
+              const jwtToken = String(data.token);
               localStorage.setItem(
                 'aaa_admin_auth',
                 JSON.stringify({

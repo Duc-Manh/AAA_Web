@@ -2,6 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { installWebAuthInterceptor } from './utils/authHeaders'
+
+// Kích hoạt bộ gắn JWT Token bảo mật tự động cho toàn bộ API & WebSocket
+installWebAuthInterceptor()
 
 // Hiệu ứng cuộn tiêu đề tab trình duyệt (được chuyển vào bundle để tuân thủ CSP không dùng inline script)
 if (typeof window !== 'undefined') {

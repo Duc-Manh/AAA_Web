@@ -311,8 +311,7 @@ test('16. [SCADA-05] Thực thi parseMeterMapping & extractMValuesFromRow bóc t
   });
 
   const extracted = extractMValuesFromRow({
-    show: '{"m1": 230.5, "gateway_sn": "GW_01"}',
-    raw_data: JSON.stringify({ measurements: { m2: 5.4, m3: 1 } })
+    show: JSON.stringify({ m1: 230.5, gateway_sn: 'GW_01', measurements: { m2: 5.4, m3: 1 } })
   });
   assert.deepEqual(JSON.parse(JSON.stringify(extracted)), { m1: 230.5, m2: 5.4, m3: 1 });
 });

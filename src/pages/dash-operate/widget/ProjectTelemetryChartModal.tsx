@@ -28,7 +28,6 @@ export interface TelemetryHistoryRecord {
   voltage?: number | null;
   current?: number | null;
   show?: any;
-  raw_data?: any;
   recorded_at: string;
   time_label?: string;
 }
@@ -46,7 +45,7 @@ const normalizeRecordMetrics = (r: TelemetryHistoryRecord): TelemetryHistoryReco
     }
     return null;
   };
-  const showObj = parseObj(r.show) || parseObj(r.raw_data) || {};
+  const showObj = parseObj(r.show) || {};
   return {
     ...r,
     temperature: r.temperature ?? (showObj.m1 !== undefined ? Number(showObj.m1) : null),

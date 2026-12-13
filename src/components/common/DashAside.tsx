@@ -140,7 +140,7 @@ export const DashAside: React.FC<DashAsideProps> = ({
           }}
         >
           <Package size={19} className="dash-menu-icon" />
-          {!isCollapsed && <span>Vật tư tồn kho</span>}
+          {!isCollapsed && <span>Vật tư IoTGateway</span>}
         </button>
 
         <button

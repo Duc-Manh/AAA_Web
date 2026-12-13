@@ -16,7 +16,6 @@ export interface LabTelemetryRow {
   gateway_ip?: string;
   gateway_status?: 'online' | 'offline';
   show?: any;
-  raw_data?: any;
   meter?: string | null;
   control?: string | null;
   setup?: string | null;
@@ -111,12 +110,10 @@ export const parseMeterMapping = (raw: any): Record<string, string> => {
 export const extractMValuesFromRow = (row: any): Record<string, any> => {
   if (!row || typeof row !== 'object') return {};
   const showMap = parseJsonMap(row.show);
-  const rawMap = parseJsonMap(row.raw_data);
   const combined: Record<string, any> = {
-    ...rawMap,
-    ...(rawMap.values && typeof rawMap.values === 'object' ? rawMap.values : {}),
-    ...(rawMap.measurements && typeof rawMap.measurements === 'object' ? rawMap.measurements : {}),
-    ...(rawMap.data && typeof rawMap.data === 'object' ? rawMap.data : {}),
+    ...(showMap.values && typeof showMap.values === 'object' ? showMap.values : {}),
+    ...(showMap.measurements && typeof showMap.measurements === 'object' ? showMap.measurements : {}),
+    ...(showMap.data && typeof showMap.data === 'object' ? showMap.data : {}),
     ...showMap
   };
 
@@ -177,9 +174,7 @@ const isExcludedControlNote = (label: string): boolean => {
 };
 
 const hasValidTelemetryValue = (dev: LabTelemetryRow): boolean => {
-  const showMap = parseJsonMap(dev.show);
-  const rawMap = parseJsonMap(dev.raw_data);
-  const valuesPayload = Object.keys(showMap).length > 0 ? showMap : rawMap;
+  const valuesPayload = parseJsonMap(dev.show);
 
   for (const [k, v] of Object.entries(valuesPayload)) {
     const lk = k.toLowerCase();

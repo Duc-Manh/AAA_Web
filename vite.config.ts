@@ -33,6 +33,38 @@ const mysqlConfig = {
   port: Number(process.env.DB_PORT) || 3306,
 }
 
+function resolveBackendJwtSecret(): string {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
+    return process.env.JWT_SECRET.trim()
+  }
+  try {
+    const envPath = path.resolve(process.cwd(), '../AAA_Backend/.env')
+    if (fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, 'utf8')
+      const match = content.match(/^\s*JWT_SECRET\s*=\s*(.+)\s*$/m)
+      if (match && match[1]) {
+        return match[1].trim().replace(/^["']|["']$/g, '')
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '3ahome_smart_iot_secret_jwt_key_2026'
+}
+
+function signBackendJwt(payload: Record<string, any>, expiresInSec = 30 * 24 * 3600): string {
+  const headerB64 = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
+  const nowSec = Math.floor(Date.now() / 1000)
+  const bodyB64 = Buffer.from(
+    JSON.stringify({ ...payload, iat: nowSec, exp: nowSec + expiresInSec })
+  ).toString('base64url')
+  const sig = crypto
+    .createHmac('sha256', resolveBackendJwtSecret())
+    .update(`${headerB64}.${bodyB64}`)
+    .digest('base64url')
+  return `${headerB64}.${bodyB64}.${sig}`
+}
+
 function mysqlSimuPlugin(): Plugin {
   return {
     name: 'mysql-simu-api',
@@ -276,11 +308,20 @@ function mysqlSimuPlugin(): Plugin {
                   // ignore
                 }
 
+                const token = signBackendJwt({
+                  id: user.id,
+                  email: user.gmail,
+                  authen: Number(user.authen),
+                  role: 'staff',
+                })
+                res.setHeader('Set-Cookie', `token=${token}; Path=/; Max-Age=2592000; SameSite=Lax`)
                 res.setHeader('Content-Type', 'application/json; charset=utf-8')
                 res.end(
                   JSON.stringify({
                     success: true,
                     message: 'Đăng nhập thành công',
+                    role: 'staff',
+                    token,
                     user: {
                       id: user.id,
                       full_name: user.full_name,
@@ -361,7 +402,12 @@ function mysqlSimuPlugin(): Plugin {
                     await connection.execute('UPDATE login SET last_online = NOW() WHERE id = ?', [user.id])
                   } catch {}
 
-                  const token = 'auth_g_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10)
+                  const token = signBackendJwt({
+                    id: user.id,
+                    email: user.gmail,
+                    authen: Number(user.authen),
+                    role: 'staff',
+                  })
                   res.setHeader('Set-Cookie', `token=${token}; Path=/; Max-Age=2592000; SameSite=Lax`)
                   res.setHeader('Content-Type', 'application/json; charset=utf-8')
                   res.end(
@@ -394,7 +440,11 @@ function mysqlSimuPlugin(): Plugin {
                   const locList = locRows as any[]
                   if (locList.length > 0) {
                     const loc = locList[0]
-                    const token = 'auth_g_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10)
+                    const token = signBackendJwt({
+                      id: loc.location_id,
+                      email: loc.customer_email,
+                      role: 'customer',
+                    })
                     res.setHeader('Set-Cookie', `token=${token}; Path=/; Max-Age=2592000; SameSite=Lax`)
                     res.setHeader('Content-Type', 'application/json; charset=utf-8')
                     res.end(
@@ -1578,12 +1628,10 @@ function mysqlSimuPlugin(): Plugin {
                   gateway_id AS gatewayId,
                   device_code,
                   device_name,
-                  device_type,
-                  slave_address,
                   COALESCE(floor, 'Khu vực chính') AS location_name,
                   DATE_FORMAT(created_at, '%Y-%m-%d') AS created_at
                 FROM devices
-                ORDER BY slave_address ASC, device_id ASC
+                ORDER BY device_id ASC
               `)
 
               const result = locations.map((loc: any) => {
@@ -1605,8 +1653,6 @@ function mysqlSimuPlugin(): Plugin {
                     id: d.id,
                     device_code: d.device_code,
                     device_name: d.device_name,
-                    device_type: d.device_type,
-                    slave_address: d.slave_address,
                     location_name: d.location_name,
                     created_at: d.created_at
                   }))
@@ -1674,11 +1720,38 @@ function mysqlSimuPlugin(): Plugin {
 
                   if (gatewayId && Array.isArray(devices) && devices.length > 0) {
                     for (const dev of devices) {
-                      await connection.execute(`
-                        INSERT INTO devices (gateway_id, device_code, device_name, device_type, slave_address, floor)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        ON DUPLICATE KEY UPDATE device_name = VALUES(device_name), slave_address = VALUES(slave_address), floor = VALUES(floor)
-                      `, [gatewayId, dev.device_code.toUpperCase(), dev.device_name, dev.device_type || 'sensor', Number(dev.slave_address) || 1, dev.location_name || dev.floor || 'Khu vực chính'])
+                      const formattedCode = dev.device_code.toUpperCase()
+                      const [devRes]: any = await connection.execute(`
+                        INSERT INTO devices (gateway_id, device_code, device_name, floor)
+                        VALUES (?, ?, ?, ?)
+                        ON DUPLICATE KEY UPDATE device_name = VALUES(device_name), floor = VALUES(floor)
+                      `, [gatewayId, formattedCode, dev.device_name, dev.location_name || dev.floor || 'Khu vực chính'])
+                      let createdDevId = Number(devRes?.insertId || 0)
+                      if (!createdDevId) {
+                        const [lookupDev]: any = await connection.execute(
+                          'SELECT device_id FROM devices WHERE device_code = ? LIMIT 1',
+                          [formattedCode]
+                        )
+                        if (lookupDev && lookupDev.length > 0) {
+                          createdDevId = Number(lookupDev[0].device_id)
+                        }
+                      }
+                      if (createdDevId > 0) {
+                        try {
+                          const [existingTele]: any = await connection.execute(
+                            'SELECT id FROM telemetry_data WHERE device_id = ? LIMIT 1',
+                            [createdDevId]
+                          )
+                          if (!existingTele || existingTele.length === 0) {
+                            await connection.execute(
+                              'INSERT INTO telemetry_data (device_id, `show`, meter, control, setup, timer, recorded_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+                              [createdDevId, '{}', null, null, null, null]
+                            )
+                          }
+                        } catch {
+                          // ignore init telemetry error
+                        }
+                      }
                     }
                     await connection.execute(`
                       UPDATE storage s
@@ -1877,12 +1950,41 @@ function mysqlSimuPlugin(): Plugin {
               return
             }
 
-            // 4. DELETE /api/customer-projects/:id
+            // 4. DELETE /api/customer-projects/:id (Xóa locations + tất cả gateways cùng location_id + tất cả devices cùng gateway_id)
             if (url.pathname.startsWith('/api/customer-projects/') && req.method === 'DELETE') {
               const id = url.pathname.split('/')[3]
+              const [gws]: any = await connection.execute(
+                'SELECT gateway_id FROM gateways WHERE location_id = ?',
+                [id]
+              )
+              const gwIds: number[] = Array.isArray(gws)
+                ? gws.map((g: any) => Number(g.gateway_id)).filter((n: number) => !Number.isNaN(n))
+                : []
+              if (gwIds.length > 0) {
+                const placeholders = gwIds.map(() => '?').join(',')
+                await connection.execute(
+                  `DELETE FROM devices WHERE gateway_id IN (${placeholders})`,
+                  gwIds
+                )
+                await connection.execute('DELETE FROM gateways WHERE location_id = ?', [id])
+              }
               await connection.execute('DELETE FROM locations WHERE location_id = ?', [id])
+              try {
+                await connection.execute(`
+                  UPDATE storage s
+                  SET 
+                    s.quantity_out = (SELECT COUNT(*) FROM devices d WHERE UPPER(TRIM(d.device_code)) = UPPER(TRIM(s.device_code))),
+                    s.quantity_remain = GREATEST(0, s.quantity - (SELECT COUNT(*) FROM devices d WHERE UPPER(TRIM(d.device_code)) = UPPER(TRIM(s.device_code)))),
+                    s.status = CASE 
+                      WHEN (s.quantity - (SELECT COUNT(*) FROM devices d WHERE UPPER(TRIM(d.device_code)) = UPPER(TRIM(s.device_code)))) > 0 THEN '1' 
+                      ELSE '2' 
+                    END
+                `)
+              } catch {
+                // ignore if storage table not yet initialized
+              }
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
-              res.end(JSON.stringify({ success: true, message: 'Đã xóa dự án khỏi database thành công' }))
+              res.end(JSON.stringify({ success: true, message: 'Đã xóa toàn bộ dự án, Gateway và Devices liên quan khỏi database thành công' }))
               await connection.end()
               return
             }
@@ -1895,7 +1997,7 @@ function mysqlSimuPlugin(): Plugin {
               req.on('data', (chunk) => { body += chunk })
               req.on('end', async () => {
                 try {
-                  const { device_code, device_name, device_type, slave_address, floor, location_name } = JSON.parse(body || '{}')
+                  const { device_code, device_name, floor, location_name } = JSON.parse(body || '{}')
                   const [gws]: any = await connection.execute('SELECT gateway_id FROM gateways WHERE location_id = ?', [id])
                   if (gws.length === 0) {
                     res.statusCode = 404
@@ -1905,9 +2007,27 @@ function mysqlSimuPlugin(): Plugin {
                   }
                   const gatewayId = gws[0].gateway_id
                   const [result]: any = await connection.execute(`
-                    INSERT INTO devices (gateway_id, device_code, device_name, device_type, slave_address, floor)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                  `, [gatewayId, device_code.toUpperCase(), device_name, device_type || 'sensor', Number(slave_address) || 1, floor || location_name || 'Khu vực chính'])
+                    INSERT INTO devices (gateway_id, device_code, device_name, floor)
+                    VALUES (?, ?, ?, ?)
+                  `, [gatewayId, device_code.toUpperCase(), device_name, floor || location_name || 'Khu vực chính'])
+
+                  const createdDevId = Number(result?.insertId || 0)
+                  if (createdDevId > 0) {
+                    try {
+                      const [existingTele]: any = await connection.execute(
+                        'SELECT id FROM telemetry_data WHERE device_id = ? LIMIT 1',
+                        [createdDevId]
+                      )
+                      if (!existingTele || existingTele.length === 0) {
+                        await connection.execute(
+                          'INSERT INTO telemetry_data (device_id, `show`, meter, control, setup, timer, recorded_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+                          [createdDevId, '{}', null, null, null, null]
+                        )
+                      }
+                    } catch {
+                      // ignore init telemetry error
+                    }
+                  }
 
                   res.setHeader('Content-Type', 'application/json; charset=utf-8')
                   res.end(JSON.stringify({ success: true, message: 'Đã thêm thiết bị vào database', deviceId: result.insertId }))
@@ -1958,8 +2078,6 @@ function mysqlSimuPlugin(): Plugin {
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 device_code VARCHAR(100) NOT NULL,
                 name VARCHAR(255) NOT NULL,
-                type VARCHAR(50) DEFAULT 'sensor',
-                unit VARCHAR(50) DEFAULT 'Cái',
                 quantity INT NOT NULL DEFAULT 1,
                 quantity_out INT DEFAULT 0,
                 quantity_remain INT DEFAULT 0,
@@ -1972,8 +2090,11 @@ function mysqlSimuPlugin(): Plugin {
             try {
               const [cols]: any = await connection.execute('SHOW COLUMNS FROM storage')
               const colNames = cols.map((c: any) => c.Field)
-              if (!colNames.includes('type')) {
-                await connection.execute("ALTER TABLE storage ADD COLUMN `type` VARCHAR(50) DEFAULT 'sensor'")
+              if (colNames.includes('type')) {
+                await connection.execute('ALTER TABLE storage DROP COLUMN `type`')
+              }
+              if (colNames.includes('unit')) {
+                await connection.execute('ALTER TABLE storage DROP COLUMN `unit`')
               }
               if (colNames.includes('time-in')) {
                 await connection.execute('ALTER TABLE storage CHANGE COLUMN `time-in` time_in DATETIME NULL')
@@ -2034,7 +2155,7 @@ function mysqlSimuPlugin(): Plugin {
               req.on('end', async () => {
                 try {
                   const reqBody = JSON.parse(body || '{}')
-                  const { device_code, name, type, unit, quantity, time } = reqBody
+                  const { device_code, name, quantity, time } = reqBody
                   const devCode = (device_code || '').trim().toUpperCase()
                   const [devCountRows]: any = await connection.execute(
                     'SELECT COUNT(*) AS cnt FROM devices WHERE UPPER(TRIM(device_code)) = ?',
@@ -2051,13 +2172,11 @@ function mysqlSimuPlugin(): Plugin {
                   const parsedTimeOut = rawTimeOut ? new Date(rawTimeOut) : null
 
                   const [result]: any = await connection.execute(`
-                    INSERT INTO storage (device_code, name, type, unit, quantity, quantity_out, quantity_remain, time, time_in, time_out, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO storage (device_code, name, quantity, quantity_out, quantity_remain, time, time_in, time_out, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                   `, [
                     devCode,
                     (name || '').trim(),
-                    (type || 'sensor').trim(),
-                    (unit || 'Cái').trim(),
                     qty,
                     qtyOut,
                     qtyRemain,
@@ -2088,7 +2207,7 @@ function mysqlSimuPlugin(): Plugin {
               req.on('end', async () => {
                 try {
                   const reqBody = JSON.parse(body || '{}')
-                  const { device_code, name, type, unit, quantity } = reqBody
+                  const { device_code, name, quantity } = reqBody
                   const devCode = (device_code || '').trim().toUpperCase()
                   const [devCountRows]: any = await connection.execute(
                     'SELECT COUNT(*) AS cnt FROM devices WHERE UPPER(TRIM(device_code)) = ?',
@@ -2108,8 +2227,6 @@ function mysqlSimuPlugin(): Plugin {
                     UPDATE storage SET
                       device_code = ?,
                       name = ?,
-                      type = ?,
-                      unit = ?,
                       quantity = ?,
                       quantity_out = ?,
                       quantity_remain = ?,
@@ -2120,8 +2237,6 @@ function mysqlSimuPlugin(): Plugin {
                   `, [
                     devCode,
                     (name || '').trim(),
-                    (type || 'sensor').trim(),
-                    (unit || 'Cái').trim(),
                     qty,
                     qtyOut,
                     qtyRemain,
@@ -2186,6 +2301,18 @@ function mysqlSimuPlugin(): Plugin {
               await connection.execute('ALTER TABLE telemetry_data ADD COLUMN setup TEXT DEFAULT NULL')
             } catch {}
             try {
+              await connection.execute('ALTER TABLE telemetry_data ADD COLUMN timer TEXT DEFAULT NULL')
+            } catch {}
+            try {
+              await connection.execute('ALTER TABLE telemetry_data ADD COLUMN device_groups TEXT DEFAULT NULL')
+            } catch {}
+            try {
+              await connection.execute('ALTER TABLE telemetry_data ADD COLUMN units TEXT DEFAULT NULL')
+            } catch {}
+            try {
+              await connection.execute('ALTER TABLE telemetry_data ADD COLUMN feedback TEXT DEFAULT NULL')
+            } catch {}
+            try {
               await connection.execute('ALTER TABLE telemetry_data DROP COLUMN note')
             } catch {}
 
@@ -2195,8 +2322,6 @@ function mysqlSimuPlugin(): Plugin {
                 t.device_id,
                 d.device_code,
                 d.device_name,
-                d.device_type,
-                d.slave_address,
                 d.floor,
                 g.gateway_id,
                 g.gateway_sn,
@@ -2206,10 +2331,13 @@ function mysqlSimuPlugin(): Plugin {
                 COALESCE(l.location_name, 'Dự án nội bộ') AS project_name,
                 l.address AS project_address,
                 t.\`show\`,
-                t.raw_data,
                 t.meter,
                 t.control,
                 t.setup,
+                t.timer,
+                t.device_groups,
+                t.units,
+                t.feedback,
                 DATE_FORMAT(t.recorded_at, '%Y-%m-%d %H:%i:%s') AS recorded_at,
                 DATE_FORMAT(t.recorded_at, '%H:%i %d/%m') AS time_label
               FROM telemetry_data t
@@ -2304,7 +2432,7 @@ function mysqlSimuPlugin(): Plugin {
           req.on('end', async () => {
             let connection: mysql.Connection | null = null
             try {
-              const { meter, control, setup, device_ids } = JSON.parse(body || '{}')
+              const { meter, control, setup, timer, device_groups, units, feedback, remove_channels, device_ids } = JSON.parse(body || '{}')
               connection = await mysql.createConnection(mysqlConfig)
               try {
                 await connection.execute('ALTER TABLE telemetry_data ADD COLUMN meter TEXT DEFAULT NULL')
@@ -2314,6 +2442,18 @@ function mysqlSimuPlugin(): Plugin {
               } catch {}
               try {
                 await connection.execute('ALTER TABLE telemetry_data ADD COLUMN setup TEXT DEFAULT NULL')
+              } catch {}
+              try {
+                await connection.execute('ALTER TABLE telemetry_data ADD COLUMN timer TEXT DEFAULT NULL')
+              } catch {}
+              try {
+                await connection.execute('ALTER TABLE telemetry_data ADD COLUMN device_groups TEXT DEFAULT NULL')
+              } catch {}
+              try {
+                await connection.execute('ALTER TABLE telemetry_data ADD COLUMN units TEXT DEFAULT NULL')
+              } catch {}
+              try {
+                await connection.execute('ALTER TABLE telemetry_data ADD COLUMN feedback TEXT DEFAULT NULL')
               } catch {}
               const targetIds: number[] = Array.isArray(device_ids) && device_ids.length > 0
                 ? device_ids.map((id: any) => Number(id)).filter((n: number) => !Number.isNaN(n) && n > 0)
@@ -2332,15 +2472,91 @@ function mysqlSimuPlugin(): Plugin {
                 setClauses.push('setup = ?')
                 values.push(setup !== null && String(setup).trim() !== '' ? String(setup).trim() : null)
               }
+              if (timer !== undefined) {
+                setClauses.push('timer = ?')
+                values.push(timer !== null && String(timer).trim() !== '' ? String(timer).trim() : null)
+              }
+              if (device_groups !== undefined) {
+                setClauses.push('device_groups = ?')
+                values.push(device_groups !== null && String(device_groups).trim() !== '' ? String(device_groups).trim() : null)
+              }
+              if (units !== undefined) {
+                setClauses.push('units = ?')
+                values.push(units !== null && String(units).trim() !== '' ? String(units).trim() : null)
+              }
+              if (feedback !== undefined) {
+                setClauses.push('feedback = ?')
+                values.push(feedback !== null && String(feedback).trim() !== '' ? String(feedback).trim() : null)
+              }
               if (setClauses.length > 0 && targetIds.length > 0) {
+                for (const tid of targetIds) {
+                  const [existingTele]: any = await connection.execute(
+                    'SELECT id FROM telemetry_data WHERE device_id = ? LIMIT 1',
+                    [tid]
+                  )
+                  if (!existingTele || existingTele.length === 0) {
+                    await connection.execute(
+                      'INSERT INTO telemetry_data (device_id, `show`, meter, control, setup, timer, device_groups, units, feedback, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+                      [tid, '{}', null, null, null, null, null, null, null]
+                    )
+                  }
+                }
                 const placeholders = targetIds.map(() => '?').join(',')
                 await connection.execute(
                   `UPDATE telemetry_data SET ${setClauses.join(', ')} WHERE device_id IN (${placeholders})`,
                   [...values, ...targetIds]
                 )
               }
+              if (Array.isArray(remove_channels) && remove_channels.length > 0 && targetIds.length > 0) {
+                const removeSet = new Set(
+                  remove_channels
+                    .map((c: any) => String(c || '').trim().toLowerCase())
+                    .filter((c: string) => /^m\d+$/i.test(c))
+                )
+                if (removeSet.size > 0) {
+                  const stripKeys = (rawVal: any) => {
+                    if (!rawVal) return null
+                    try {
+                      const obj = typeof rawVal === 'string' ? JSON.parse(rawVal) : { ...rawVal }
+                      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+                      let changed = false
+                      Object.keys(obj).forEach((k) => {
+                        if (removeSet.has(k.toLowerCase())) {
+                          delete obj[k]
+                          changed = true
+                        }
+                      })
+                      if (obj.measurements && typeof obj.measurements === 'object') {
+                        Object.keys(obj.measurements).forEach((k) => {
+                          if (removeSet.has(k.toLowerCase())) {
+                            delete obj.measurements[k]
+                            changed = true
+                          }
+                        })
+                      }
+                      return changed ? JSON.stringify(obj) : null
+                    } catch {
+                      return null
+                    }
+                  }
+                  const placeholders = targetIds.map(() => '?').join(',')
+                  const [teleRows]: any = await connection.execute(
+                    `SELECT id, \`show\` FROM telemetry_data WHERE device_id IN (${placeholders})`,
+                    targetIds
+                  )
+                  for (const tr of teleRows || []) {
+                    const nextShow = stripKeys(tr.show)
+                    if (nextShow !== null) {
+                      await connection.execute(
+                        'UPDATE telemetry_data SET `show` = ?, recorded_at = recorded_at WHERE id = ?',
+                        [nextShow, tr.id]
+                      )
+                    }
+                  }
+                }
+              }
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
-              res.end(JSON.stringify({ success: true, message: 'Đã lưu cột meter / control / setup thành công', device_ids: targetIds, meter, control, setup }))
+              res.end(JSON.stringify({ success: true, message: 'Đã lưu cột meter / control / setup / timer / device_groups / units / feedback thành công', device_ids: targetIds, meter, control, setup, timer, device_groups, units, feedback }))
             } catch (err: any) {
               res.statusCode = 500
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -2349,6 +2565,50 @@ function mysqlSimuPlugin(): Plugin {
               if (connection) await connection.end()
             }
           })
+          return
+        }
+
+        // POST /api/telemetry-data/init-missing (Khởi tạo hàng trống telemetry_data cho các thiết bị đã có trong devices nhưng chưa có trên bảng vận hành)
+        if (url.pathname === '/api/telemetry-data/init-missing' && req.method === 'POST') {
+          let connection: mysql.Connection | null = null
+          try {
+            connection = await mysql.createConnection(mysqlConfig)
+            try { await connection.execute('ALTER TABLE telemetry_data ADD COLUMN meter TEXT DEFAULT NULL') } catch {}
+            try { await connection.execute('ALTER TABLE telemetry_data ADD COLUMN control TEXT DEFAULT NULL') } catch {}
+            try { await connection.execute('ALTER TABLE telemetry_data ADD COLUMN setup TEXT DEFAULT NULL') } catch {}
+            try { await connection.execute('ALTER TABLE telemetry_data ADD COLUMN timer TEXT DEFAULT NULL') } catch {}
+            const [missingDevs]: any = await connection.execute(`
+              SELECT d.device_id
+              FROM devices d
+              LEFT JOIN telemetry_data t ON t.device_id = d.device_id
+              WHERE t.id IS NULL
+            `)
+            let created = 0
+            for (const row of missingDevs || []) {
+              const devId = Number(row.device_id)
+              if (devId > 0) {
+                await connection.execute(
+                  'INSERT INTO telemetry_data (device_id, `show`, meter, control, setup, timer, recorded_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+                  [devId, '{}', null, null, null, null]
+                )
+                created++
+              }
+            }
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({
+              success: true,
+              created,
+              message: created > 0
+                ? `Đã đồng bộ khởi tạo ${created} thiết bị chưa có kênh sang bảng vận hành`
+                : 'Tất cả thiết bị trong danh mục dự án đều đã có mặt trên bảng vận hành'
+            }))
+          } catch (err: any) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ success: false, message: err.message }))
+          } finally {
+            if (connection) await connection.end()
+          }
           return
         }
 

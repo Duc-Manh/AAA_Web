@@ -19,7 +19,6 @@ import {
   Radio,
   SlidersHorizontal,
   CheckCircle,
-  ListPlus,
   RefreshCw,
   Copy,
   Check
@@ -37,8 +36,8 @@ export interface DeviceItem {
   id: number;
   device_code: string;       // UK: e.g. TEMP_T1_01, EM_T1_01, FAN_HVAC_01
   device_name: string;       // e.g. Cảm biến nhiệt độ Tầng 1
-  device_type: 'sensor' | 'motor' | 'valve' | 'gateway' | 'hmi' | 'light' | 'ac' | string;
-  slave_address: number;     // Modbus Slave ID: 1, 2, 3...
+  device_type?: 'sensor' | 'motor' | 'valve' | 'gateway' | 'hmi' | 'light' | 'ac' | string;
+  slave_address?: number;     // Modbus Slave ID: 1, 2, 3...
   location_name?: string;    // e.g. Tầng 1
   created_at?: string;
 }
@@ -92,12 +91,14 @@ export const EmployCusto: React.FC = () => {
 
   // Modal 1: Thêm mới dự án
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+  const creatingProjectRef = useRef(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [newAddress, setNewAddress] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newGatewaySn, setNewGatewaySn] = useState('');
-  const [newGatewayIp, setNewGatewayIp] = useState('192.168.1.250');
+  const [newGatewayIp, setNewGatewayIp] = useState('');
   const [newGatewayStatus, setNewGatewayStatus] = useState<'online' | 'offline'>('online');
   const [newStatus, setNewStatus] = useState<'active' | 'installing' | 'maintenance'>('installing');
   const [newDevices, setNewDevices] = useState<Array<Omit<DeviceItem, 'id'>>>([]);
@@ -105,8 +106,6 @@ export const EmployCusto: React.FC = () => {
   // Form input tạm cho thiết bị mới trong modal tạo
   const [tempDevCode, setTempDevCode] = useState('');
   const [tempDevName, setTempDevName] = useState('');
-  const [tempDevType, setTempDevType] = useState<string>('');
-  const [tempSlaveAddr, setTempSlaveAddr] = useState<number>(1);
   const [tempLocation, setTempLocation] = useState('');
 
   // Modal 2: Sửa dự án
@@ -122,11 +121,6 @@ export const EmployCusto: React.FC = () => {
 
   // Modal 3: Quản lý thiết bị con (Devices Drawer/Modal)
   const [deviceModalProject, setDeviceModalProject] = useState<ProjectCustomerItem | null>(null);
-  const [newSubDevCode, setNewSubDevCode] = useState('');
-  const [newSubDevName, setNewSubDevName] = useState('');
-  const [newSubDevType, setNewSubDevType] = useState<'sensor' | 'motor' | 'light' | 'ac'>('sensor');
-  const [newSubSlaveAddr, setNewSubSlaveAddr] = useState<number>(1);
-  const [newSubLocation, setNewSubLocation] = useState('');
 
   // Modal 4: Xem chi tiết
   const [viewingItem, setViewingItem] = useState<ProjectCustomerItem | null>(null);
@@ -386,15 +380,11 @@ export const EmployCusto: React.FC = () => {
       {
         device_code: tempDevCode.trim().toUpperCase(),
         device_name: tempDevName.trim(),
-        device_type: tempDevType,
-        slave_address: Number(tempSlaveAddr) || (newDevices.length + 1),
         location_name: tempLocation.trim() || 'Khu vực chính'
       }
     ]);
     setTempDevCode('');
     setTempDevName('');
-    setTempDevType('');
-    setTempSlaveAddr(newDevices.length + 2);
     setTempLocation('');
   };
 
@@ -405,6 +395,7 @@ export const EmployCusto: React.FC = () => {
   // Tạo dự án mới hoàn chỉnh
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingProjectRef.current || isCreatingProject) return;
     if (!newProjectName.trim()) {
       alert('Vui lòng nhập tên dự án!');
       return;
@@ -422,99 +413,128 @@ export const EmployCusto: React.FC = () => {
       return;
     }
 
-    // Tự động sinh mật khẩu duy nhất dạng 3AH@me + 6 ký tự ngẫu nhiên, mã hoá bằng Bcrypt trước khi lưu vào bảng locations
-    const defaultRawPass = generateCustomerPassword();
-    let hashedCustomerPass = defaultRawPass;
-    try {
-      hashedCustomerPass = bcrypt.hashSync(defaultRawPass, 10);
-    } catch (err) {
-      console.warn('Lỗi mã hoá customer_pass với bcryptjs:', err);
-    }
+    creatingProjectRef.current = true;
+    setIsCreatingProject(true);
+    // Nhường 1 nhịp để React hiển thị ngay trạng thái "Đang chờ..." trước khi mã hoá bcrypt và gọi API
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    const payload = {
-      projectName: newProjectName.trim(),
-      address: newAddress.trim(),
-      email: newEmail.trim() || 'Chưa cập nhật',
-      phone: newPhone.trim(),
-      customer_pass: hashedCustomerPass, // Mật khẩu ngẫu nhiên đã mã hoá Bcrypt
-      customer_raw_pass: defaultRawPass, // Chỉ dùng tạm để gửi email thông báo tài khoản, không lưu DB
-      gateway: {
-        gateway_sn: newGatewaySn.trim().toUpperCase(),
-        ip_address: newGatewayIp.trim() || '192.168.1.250',
-        status: newGatewayStatus
-      },
-      status: newStatus,
-      devices: newDevices
-    };
-
-    let finalRawPass = defaultRawPass;
     try {
-      const res = await fetch('/api/customer-projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        try {
-          const data = await res.json();
-          if (data?.generated_pass) {
-            finalRawPass = data.generated_pass;
-          }
-        } catch {
-          // ignore json parse error
+      // Tự động sinh mật khẩu duy nhất dạng 3AH@me + 6 ký tự ngẫu nhiên, mã hoá bằng Bcrypt trước khi lưu vào bảng locations
+      const defaultRawPass = generateCustomerPassword();
+      let hashedCustomerPass = defaultRawPass;
+      try {
+        hashedCustomerPass = bcrypt.hashSync(defaultRawPass, 10);
+      } catch (err) {
+        console.warn('Lỗi mã hoá customer_pass với bcryptjs:', err);
+      }
+
+      // Tự động gộp thiết bị đang chọn ở dropdown (nếu người dùng quên bấm nút "+ Thêm")
+      const devicesToSubmit = [...newDevices];
+      if (tempDevCode.trim()) {
+        const pendingCode = tempDevCode.trim().toUpperCase();
+        const alreadyAdded = devicesToSubmit.some(
+          (d) => d.device_code.trim().toUpperCase() === pendingCode
+        );
+        if (!alreadyAdded) {
+          devicesToSubmit.push({
+            device_code: pendingCode,
+            device_name: tempDevName.trim() || pendingCode,
+            location_name: tempLocation.trim() || 'Khu vực chính'
+          });
         }
-        await fetchProjects();
+      }
+
+      const payload = {
+        projectName: newProjectName.trim(),
+        address: newAddress.trim(),
+        email: newEmail.trim() || 'Chưa cập nhật',
+        phone: newPhone.trim(),
+        customer_pass: hashedCustomerPass, // Mật khẩu ngẫu nhiên đã mã hoá Bcrypt
+        customer_raw_pass: defaultRawPass, // Chỉ dùng tạm để gửi email thông báo tài khoản, không lưu DB
+        gateway: {
+          gateway_sn: newGatewaySn.trim().toUpperCase(),
+          ip_address: newGatewayIp.trim() || '192.168.1.250',
+          status: newGatewayStatus
+        },
+        status: newStatus,
+        devices: devicesToSubmit
+      };
+
+      let finalRawPass = defaultRawPass;
+      try {
+        const res = await fetch('/api/customer-projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          try {
+            const data = await res.json();
+            if (data?.generated_pass) {
+              finalRawPass = data.generated_pass;
+            }
+          } catch {
+            // ignore json parse error
+          }
+          await Promise.all([fetchProjects(), fetchStorageOptions()]);
+        } else {
+          // Fallback local state
+          const now = new Date();
+          const formattedDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          const newProject: ProjectCustomerItem = {
+            ...payload,
+            id: Date.now(),
+            customer_pass: hashedCustomerPass,
+            createdAt: formattedDate,
+            devices: devicesToSubmit.map((d, idx) => ({ ...d, id: Date.now() + idx }))
+          };
+          setProjects([newProject, ...projects]);
+        }
+      } catch (err) {
+        console.warn('Lỗi khi gửi API tạo dự án:', err);
+      }
+
+      setSessionPlainPasswords((prev) => {
+        const next = { ...prev, [payload.projectName]: finalRawPass };
+        if (payload.email && payload.email !== 'Chưa cập nhật') {
+          next[payload.email] = finalRawPass;
+        }
+        return next;
+      });
+
+      const hasEmail = Boolean(payload.email && payload.email.includes('@') && payload.email !== 'Chưa cập nhật');
+      setCopiedCreatedPass(false);
+      setCreatedAccountInfo({
+        projectName: payload.projectName,
+        email: payload.email,
+        password: finalRawPass,
+        hasEmail
+      });
+
+      setIsCreateOpen(false);
+
+      // Reset Form
+      setNewProjectName('');
+      setNewAddress('');
+      setNewEmail('');
+      setNewPhone('');
+      setNewGatewaySn('');
+      setNewGatewayIp('');
+      setNewGatewayStatus('online');
+      setNewStatus('installing');
+      setNewDevices([]);
+      setTempDevCode('');
+      setTempDevName('');
+      setTempLocation('');
+
+      if (hasEmail) {
+        triggerToast(`Đã lưu dự án "${payload.projectName}" và gửi tài khoản đến ${payload.email}!`);
       } else {
-        // Fallback local state
-        const now = new Date();
-        const formattedDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        const newProject: ProjectCustomerItem = {
-          ...payload,
-          id: Date.now(),
-          customer_pass: hashedCustomerPass,
-          createdAt: formattedDate,
-          devices: newDevices.map((d, idx) => ({ ...d, id: Date.now() + idx }))
-        };
-        setProjects([newProject, ...projects]);
+        triggerToast(`Đã lưu dự án "${payload.projectName}" vào cơ sở dữ liệu!`);
       }
-    } catch (err) {
-      console.warn('Lỗi khi gửi API tạo dự án:', err);
-    }
-
-    setSessionPlainPasswords((prev) => {
-      const next = { ...prev, [payload.projectName]: finalRawPass };
-      if (payload.email && payload.email !== 'Chưa cập nhật') {
-        next[payload.email] = finalRawPass;
-      }
-      return next;
-    });
-
-    const hasEmail = Boolean(payload.email && payload.email.includes('@') && payload.email !== 'Chưa cập nhật');
-    setCopiedCreatedPass(false);
-    setCreatedAccountInfo({
-      projectName: payload.projectName,
-      email: payload.email,
-      password: finalRawPass,
-      hasEmail
-    });
-
-    setIsCreateOpen(false);
-
-    // Reset Form
-    setNewProjectName('');
-    setNewAddress('');
-    setNewEmail('');
-    setNewPhone('');
-    setNewGatewaySn('');
-    setNewGatewayIp('192.168.1.250');
-    setNewGatewayStatus('online');
-    setNewStatus('installing');
-    setNewDevices([]);
-
-    if (hasEmail) {
-      triggerToast(`Đã lưu dự án "${payload.projectName}" và gửi tài khoản đến ${payload.email}!`);
-    } else {
-      triggerToast(`Đã lưu dự án "${payload.projectName}" vào cơ sở dữ liệu!`);
+    } finally {
+      creatingProjectRef.current = false;
+      setIsCreatingProject(false);
     }
   };
 
@@ -557,7 +577,7 @@ export const EmployCusto: React.FC = () => {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        await fetchProjects();
+        await Promise.all([fetchProjects(), fetchStorageOptions()]);
       } else {
         setProjects(
           projects.map((item) =>
@@ -575,66 +595,6 @@ export const EmployCusto: React.FC = () => {
 
     setEditingItem(null);
     triggerToast(`Đã cập nhật dự án "${editProjectName}" thành công!`);
-  };
-
-  // Quản lý thiết bị con của Gateway
-  const handleAddDeviceToCurrentProject = async () => {
-    if (!deviceModalProject) return;
-    if (!newSubDevCode.trim()) {
-      alert('Vui lòng nhập Mã thiết bị!');
-      return;
-    }
-    if (!newSubDevName.trim()) {
-      alert('Vui lòng nhập Tên thiết bị!');
-      return;
-    }
-
-    const newDevPayload = {
-      device_code: newSubDevCode.trim().toUpperCase(),
-      device_name: newSubDevName.trim(),
-      device_type: newSubDevType,
-      slave_address: Number(newSubSlaveAddr) || (deviceModalProject.devices.length + 1),
-      floor: newSubLocation.trim() || 'Khu vực chính'
-    };
-
-    try {
-      const res = await fetch(`/api/customer-projects/${deviceModalProject.id}/devices`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newDevPayload)
-      });
-      if (res.ok) {
-        const refreshRes = await fetch('/api/customer-projects');
-        if (refreshRes.ok) {
-          const json = await refreshRes.json();
-          if (json.success && Array.isArray(json.data)) {
-            setProjects(json.data);
-            const found = json.data.find((p: ProjectCustomerItem) => p.id === deviceModalProject.id);
-            if (found) setDeviceModalProject(found);
-          }
-        }
-      } else {
-        const fallbackDev: DeviceItem = {
-          ...newDevPayload,
-          id: Date.now(),
-          location_name: newDevPayload.floor,
-          created_at: new Date().toISOString().slice(0, 10)
-        };
-        const updatedDevices = [...deviceModalProject.devices, fallbackDev];
-        setProjects(projects.map(p => p.id === deviceModalProject.id ? { ...p, devices: updatedDevices } : p));
-        setDeviceModalProject({ ...deviceModalProject, devices: updatedDevices });
-      }
-    } catch {
-      // Local fallback
-    }
-
-    // Reset input
-    setNewSubDevCode('');
-    setNewSubDevName('');
-    setNewSubSlaveAddr((deviceModalProject.devices.length || 0) + 2);
-    setNewSubLocation('');
-
-    triggerToast(`Đã thêm thiết bị [${newDevPayload.device_code}] vào Gateway!`);
   };
 
   const handleDeleteDeviceFromProject = async (deviceId: number) => {
@@ -689,7 +649,7 @@ export const EmployCusto: React.FC = () => {
         method: 'DELETE'
       });
       if (res.ok) {
-        await fetchProjects();
+        await Promise.all([fetchProjects(), fetchStorageOptions()]);
       } else {
         setProjects(projects.filter((item) => item.id !== deletingItem.id));
       }
@@ -1077,13 +1037,13 @@ export const EmployCusto: React.FC = () => {
                 <thead>
                   <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                     <th style={{ width: '50px', textAlign: 'center', padding: '12px 10px' }}>STT</th>
-                    <th style={{ minWidth: '190px', padding: '12px 14px' }}>Tên dự án</th>
-                    <th style={{ minWidth: '180px', padding: '12px 14px' }}>Địa chỉ công trình</th>
-                    <th style={{ minWidth: '170px', padding: '12px 14px' }}>Liên hệ khách hàng</th>
-                    <th style={{ minWidth: '180px', padding: '12px 14px' }}>Gateway IoT</th>
+                    <th style={{ minWidth: '190px', textAlign: 'center', padding: '12px 14px' }}>Tên dự án</th>
+                    <th style={{ minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Địa chỉ công trình</th>
+                    <th style={{ minWidth: '170px', textAlign: 'center', padding: '12px 14px' }}>Liên hệ khách hàng</th>
+                    <th style={{ minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Gateway IoT</th>
                     <th style={{ minWidth: '150px', textAlign: 'center', padding: '12px 14px' }}>Thiết bị kết nối</th>
-                    <th style={{ minWidth: '130px', padding: '12px 14px' }}>Khu vực / Tầng</th>
-                    <th style={{ minWidth: '120px', padding: '12px 14px' }}>Trạng thái</th>
+                    <th style={{ minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Khu vực / Tầng</th>
+                    <th style={{ minWidth: '120px', textAlign: 'center', padding: '12px 14px' }}>Trạng thái</th>
                     <th style={{ minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Thao tác</th>
                   </tr>
                 </thead>
@@ -1128,12 +1088,12 @@ export const EmployCusto: React.FC = () => {
                       return (
                         <tr key={item.id} style={{ borderBottom: '1px solid #f1f5f9', color: '#000000' }}>
                           {/* 1. STT */}
-                          <td style={{ textAlign: 'center', padding: '14px 10px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px 10px', color: '#000000' }}>
                             <span className="dash-stt-badge" style={{ backgroundColor: 'transparent', color: '#000000' }}>{index + 1}</span>
                           </td>
 
                           {/* 2. Tên dự án */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             <div>
                               <span style={{ fontWeight: 600, color: '#000000', fontSize: '0.88rem', display: 'block' }}>
                                 {item.projectName}
@@ -1145,18 +1105,18 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 3. Địa chỉ */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             <span style={{ fontSize: '0.84rem', lineHeight: 1.4, color: '#000000' }}>{item.address}</span>
                           </td>
 
                           {/* 4. Liên hệ khách hàng */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#000000' }}>
                                 <Phone size={13} color="#000000" />
                                 <span style={{ fontSize: '0.84rem', fontWeight: 500, color: '#000000' }}>{item.phone}</span>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#000000' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#000000' }}>
                                 <Mail size={13} color="#000000" />
                                 <span style={{ fontSize: '0.8rem', color: '#000000' }}>{item.email}</span>
                               </div>
@@ -1173,6 +1133,7 @@ export const EmployCusto: React.FC = () => {
                                       position: 'relative',
                                       display: 'flex',
                                       alignItems: 'center',
+                                      justifyContent: 'center',
                                       gap: '6px',
                                       color: '#000000',
                                       cursor: 'pointer'
@@ -1189,26 +1150,27 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 5. Gateway IoT (Serial + IP + Status) */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             <div
                               style={{
                                 display: 'inline-flex',
                                 flexDirection: 'column',
+                                alignItems: 'center',
                                 gap: '4px',
                                 padding: '6px 10px',
                                 border: `1px solid ${item.gateway.status === 'online' ? '#bbf7d0' : '#e2e8f0'}`,
                                 borderRadius: '8px'
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                                 <span style={{ fontFamily: 'monospace', fontSize: '0.84rem', fontWeight: 700, color: '#000000' }}>
                                   {item.gateway.gateway_sn}
                                 </span>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', color: '#000000' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.74rem', color: '#000000' }}>
                                 <Network size={11} color="#000000" />
                                 <span>{item.gateway.ip_address}</span>
-                                <span style={{ marginLeft: 'auto', fontWeight: 600, color: '#000000' }}>
+                                <span style={{ fontWeight: 600, color: '#000000' }}>
                                   {item.gateway.status === 'online' ? 'Online' : 'Offline'}
                                 </span>
                               </div>
@@ -1216,7 +1178,7 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 6. Thiết bị kết nối */}
-                          <td style={{ padding: '14px', textAlign: 'center', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             <button
                               type="button"
                               title="Xem và Quản lý danh mục thiết bị con"
@@ -1240,8 +1202,8 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 7. Khu vực / Tầng */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '170px' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '4px', maxWidth: '170px', margin: '0 auto' }}>
                               {uniqueLocations.length > 0 ? (
                                 uniqueLocations.map((loc, lIdx) => (
                                   <span
@@ -1264,7 +1226,7 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 8. Trạng thái dự án */}
-                          <td style={{ padding: '14px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             {item.status === 'active' && (
                               <span style={{ fontSize: '0.84rem', fontWeight: 600, color: '#000000' }}>
                                 Vận hành
@@ -1283,7 +1245,7 @@ export const EmployCusto: React.FC = () => {
                           </td>
 
                           {/* 9. Thao tác */}
-                          <td style={{ textAlign: 'center', padding: '14px', color: '#000000' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '14px', color: '#000000' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                               <button
                                 type="button"
@@ -1505,7 +1467,7 @@ export const EmployCusto: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', borderBottom: '1px dashed #cbd5e1', paddingBottom: '6px' }}>
                   <Building2 size={16} color="#1D58BB" />
                   <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1D58BB', textTransform: 'uppercase' }}>
-                    1. Thông tin Vị trí & Khách hàng
+                    THÔNG TIN DỰ ÁN
                   </span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
@@ -1516,7 +1478,6 @@ export const EmployCusto: React.FC = () => {
                     <input
                       type="text"
                       required
-                      placeholder="Ví dụ: Biệt Thự Homeland - Nhà 4 Tầng"
                       value={newProjectName}
                       onChange={(e) => setNewProjectName(e.target.value)}
                       style={{
@@ -1537,7 +1498,6 @@ export const EmployCusto: React.FC = () => {
                     <input
                       type="text"
                       required
-                      placeholder="Ví dụ: KĐT Ecopark, Văn Giang, Hưng Yên"
                       value={newAddress}
                       onChange={(e) => setNewAddress(e.target.value)}
                       style={{
@@ -1558,7 +1518,6 @@ export const EmployCusto: React.FC = () => {
                     <input
                       type="tel"
                       required
-                      placeholder="Ví dụ: 0912 345 678"
                       value={newPhone}
                       onChange={(e) => setNewPhone(e.target.value)}
                       style={{
@@ -1578,7 +1537,6 @@ export const EmployCusto: React.FC = () => {
                     </label>
                     <input
                       type="email"
-                      placeholder="Ví dụ: khachhang@gmail.com"
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
                       style={{
@@ -1602,7 +1560,7 @@ export const EmployCusto: React.FC = () => {
                     2. Khai báo Gateway IoT
                   </span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
                       Mã Serial Gateway (UK) <span style={{ color: '#ef4444' }}>*</span>
@@ -1610,7 +1568,6 @@ export const EmployCusto: React.FC = () => {
                     <input
                       type="text"
                       required
-                      placeholder="Ví dụ: RCU100_SN_003"
                       value={newGatewaySn}
                       onChange={(e) => setNewGatewaySn(e.target.value)}
                       style={{
@@ -1632,7 +1589,6 @@ export const EmployCusto: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      placeholder="192.168.1.250"
                       value={newGatewayIp}
                       onChange={(e) => setNewGatewayIp(e.target.value)}
                       style={{
@@ -1645,28 +1601,6 @@ export const EmployCusto: React.FC = () => {
                         fontFamily: 'monospace'
                       }}
                     />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                      Trạng thái kết nối Gateway
-                    </label>
-                    <select
-                      value={newGatewayStatus}
-                      onChange={(e) => setNewGatewayStatus(e.target.value as any)}
-                      style={{
-                        width: '100%',
-                        padding: '9px 12px',
-                        fontSize: '0.86rem',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '8px',
-                        outline: 'none',
-                        backgroundColor: '#ffffff'
-                      }}
-                    >
-                      <option value="online">🟢 Online (Có tín hiệu)</option>
-                      <option value="offline">⚫ Offline (Chưa kết nối)</option>
-                    </select>
                   </div>
                 </div>
               </div>
@@ -1695,7 +1629,7 @@ export const EmployCusto: React.FC = () => {
                     marginBottom: '12px'
                   }}
                 >
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.6fr 1.2fr 0.8fr 1.2fr auto', gap: '8px', alignItems: 'flex-end' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1.8fr 1.2fr auto', gap: '8px', alignItems: 'flex-end' }}>
                     <div>
                       <label style={{ fontSize: '0.74rem', color: '#1D58BB', fontWeight: 600, display: 'block', marginBottom: '2px' }}>
                         Mã device_code (Kho storage)
@@ -1706,14 +1640,7 @@ export const EmployCusto: React.FC = () => {
                           const val = e.target.value;
                           setTempDevCode(val);
                           const matched = availableStorageOptions.find((s) => s.device_code === val) || storageOptions.find((s) => s.device_code === val);
-                          if (matched) {
-                            if (!tempDevName) {
-                              setTempDevName(matched.name);
-                            }
-                            setTempDevType(matched.type || '');
-                          } else {
-                            setTempDevType('');
-                          }
+                          setTempDevName(matched?.name || '');
                         }}
                         style={{
                           width: '100%',
@@ -1739,44 +1666,10 @@ export const EmployCusto: React.FC = () => {
                       <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Tên thiết bị</label>
                       <input
                         type="text"
-                        placeholder="Cảm biến nhiệt Tầng 1"
+                        placeholder="Tự động hiển thị theo kho storage"
                         value={tempDevName}
                         onChange={(e) => setTempDevName(e.target.value)}
                         style={{ width: '100%', padding: '6px 8px', fontSize: '0.8rem', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Loại (device_type)</label>
-                      <div
-                        style={{
-                          width: '100%',
-                          padding: '6px 8px',
-                          fontSize: '0.8rem',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: '6px',
-                          backgroundColor: '#f8fafc',
-                          color: '#334155',
-                          height: '31px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          cursor: 'default',
-                          userSelect: 'none',
-                          boxSizing: 'border-box'
-                        }}
-                        title="Loại thiết bị tự động lấy từ kho storage"
-                      >
-                        {tempDevType || '-'}
-                      </div>
-                    </div>
-                    <div>
-                      <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Slave ID</label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="247"
-                        value={tempSlaveAddr}
-                        onChange={(e) => setTempSlaveAddr(Number(e.target.value))}
-                        style={{ width: '100%', padding: '6px 8px', fontSize: '0.8rem', border: '1px solid #cbd5e1', borderRadius: '6px', textAlign: 'center' }}
                       />
                     </div>
                     <div>
@@ -1819,8 +1712,6 @@ export const EmployCusto: React.FC = () => {
                         <tr>
                           <th style={{ padding: '6px 10px', textAlign: 'left' }}>Mã device_code</th>
                           <th style={{ padding: '6px 10px', textAlign: 'left' }}>Tên thiết bị</th>
-                          <th style={{ padding: '6px 10px', textAlign: 'center' }}>Loại</th>
-                          <th style={{ padding: '6px 10px', textAlign: 'center' }}>Slave ID</th>
                           <th style={{ padding: '6px 10px', textAlign: 'left' }}>Khu vực</th>
                           <th style={{ padding: '6px 10px', textAlign: 'center', width: '40px' }}>Xóa</th>
                         </tr>
@@ -1830,12 +1721,6 @@ export const EmployCusto: React.FC = () => {
                           <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '6px 10px', fontFamily: 'monospace', fontWeight: 600, color: '#1D58BB' }}>{dev.device_code}</td>
                             <td style={{ padding: '6px 10px' }}>{dev.device_name}</td>
-                            <td style={{ padding: '6px 10px', textAlign: 'center' }}>
-                              <span style={{ padding: '2px 6px', borderRadius: '4px', backgroundColor: '#f1f5f9', fontSize: '0.72rem', color: '#334155', userSelect: 'none', cursor: 'default' }}>
-                                {dev.device_type}
-                              </span>
-                            </td>
-                            <td style={{ padding: '6px 10px', textAlign: 'center', fontWeight: 600 }}>{dev.slave_address}</td>
                             <td style={{ padding: '6px 10px', color: '#475569' }}>{dev.location_name}</td>
                             <td style={{ padding: '6px 10px', textAlign: 'center' }}>
                               <button
@@ -1854,30 +1739,6 @@ export const EmployCusto: React.FC = () => {
                 )}
               </div>
 
-              {/* Trạng thái dự án */}
-              <div style={{ marginBottom: '24px' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                  Trạng thái triển khai dự án
-                </label>
-                <select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as any)}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    fontSize: '0.86rem',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '8px',
-                    outline: 'none',
-                    backgroundColor: '#ffffff'
-                  }}
-                >
-                  <option value="installing">Đang lắp đặt</option>
-                  <option value="active">Đang hoạt động</option>
-                  <option value="maintenance">Bảo trì</option>
-                </select>
-              </div>
-
               {/* Footer Buttons */}
               <div
                 style={{
@@ -1890,6 +1751,7 @@ export const EmployCusto: React.FC = () => {
               >
                 <button
                   type="button"
+                  disabled={isCreatingProject}
                   onClick={() => setIsCreateOpen(false)}
                   style={{
                     padding: '9px 18px',
@@ -1899,26 +1761,41 @@ export const EmployCusto: React.FC = () => {
                     borderRadius: '8px',
                     fontSize: '0.86rem',
                     fontWeight: 600,
-                    cursor: 'pointer'
+                    cursor: isCreatingProject ? 'not-allowed' : 'pointer',
+                    opacity: isCreatingProject ? 0.6 : 1
                   }}
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
+                  disabled={isCreatingProject}
                   style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
                     padding: '9px 24px',
-                    backgroundColor: '#1D58BB',
+                    backgroundColor: isCreatingProject ? '#64748b' : '#1D58BB',
                     color: '#ffffff',
                     border: 'none',
                     borderRadius: '8px',
                     fontSize: '0.86rem',
                     fontWeight: 600,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 8px rgba(29, 88, 187, 0.3)'
+                    cursor: isCreatingProject ? 'not-allowed' : 'pointer',
+                    opacity: isCreatingProject ? 0.9 : 1,
+                    boxShadow: isCreatingProject ? 'none' : '0 2px 8px rgba(29, 88, 187, 0.3)',
+                    transition: 'all 0.15s ease'
                   }}
                 >
-                  Tạo dự án và Lưu dữ liệu
+                  {isCreatingProject ? (
+                    <>
+                      <RefreshCw size={15} className="dash-spin" />
+                      <span>Đang chờ...</span>
+                    </>
+                  ) : (
+                    'Tạo dự án và Lưu dữ liệu'
+                  )}
                 </button>
               </div>
             </form>
@@ -1986,7 +1863,7 @@ export const EmployCusto: React.FC = () => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>
-                    Danh Mục Thiết Bị Dùng Trong Dự Án: {deviceModalProject.projectName}
+                    Danh mục IoTGateway dùng trong dự án : {deviceModalProject.projectName}
                   </h3>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '2px', fontSize: '0.8rem', color: '#64748b' }}>
                     <span>Gateway SN: <strong style={{ fontFamily: 'monospace', color: '#1D58BB' }}>{deviceModalProject.gateway.gateway_sn}</strong></span>
@@ -2005,97 +1882,6 @@ export const EmployCusto: React.FC = () => {
             </div>
 
             <div style={{ padding: '24px' }}>
-              {/* Box Thêm thiết bị trực tiếp vào dự án */}
-              <div
-                style={{
-                  backgroundColor: '#f8fafc',
-                  padding: '16px',
-                  borderRadius: '12px',
-                  border: '1px solid #e2e8f0',
-                  marginBottom: '20px'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
-                  <ListPlus size={16} color="#1D58BB" />
-                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1D58BB' }}>Thêm Thiết Bị Mới Vào Gateway</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.6fr 1.2fr 0.8fr 1.2fr auto', gap: '10px', alignItems: 'flex-end' }}>
-                  <div>
-                    <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>device_code (*)</label>
-                    <input
-                      type="text"
-                      placeholder="TEMP_T5_01"
-                      value={newSubDevCode}
-                      onChange={(e) => setNewSubDevCode(e.target.value)}
-                      style={{ width: '100%', padding: '7px 9px', fontSize: '0.82rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontFamily: 'monospace' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Tên thiết bị (*)</label>
-                    <input
-                      type="text"
-                      placeholder="Cảm biến nhiệt độ"
-                      value={newSubDevName}
-                      onChange={(e) => setNewSubDevName(e.target.value)}
-                      style={{ width: '100%', padding: '7px 9px', fontSize: '0.82rem', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Chủng loại</label>
-                    <select
-                      value={newSubDevType}
-                      onChange={(e) => setNewSubDevType(e.target.value as any)}
-                      style={{ width: '100%', padding: '7px 9px', fontSize: '0.82rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    >
-                      <option value="sensor">Cảm biến (sensor)</option>
-                      <option value="motor">Động cơ/Quạt (motor)</option>
-                      <option value="light">Chiếu sáng (light)</option>
-                      <option value="ac">Điều hòa (ac)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Modbus ID</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="247"
-                      value={newSubSlaveAddr}
-                      onChange={(e) => setNewSubSlaveAddr(Number(e.target.value))}
-                      style={{ width: '100%', padding: '7px 9px', fontSize: '0.82rem', border: '1px solid #cbd5e1', borderRadius: '6px', textAlign: 'center' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.74rem', color: '#64748b', display: 'block', marginBottom: '2px' }}>Khu vực / Tầng</label>
-                    <input
-                      type="text"
-                      placeholder="Tầng 1"
-                      value={newSubLocation}
-                      onChange={(e) => setNewSubLocation(e.target.value)}
-                      style={{ width: '100%', padding: '7px 9px', fontSize: '0.82rem', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddDeviceToCurrentProject}
-                    style={{
-                      padding: '8px 14px',
-                      backgroundColor: '#1D58BB',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      fontSize: '0.82rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <Plus size={15} /> Thêm
-                  </button>
-                </div>
-              </div>
-
               {/* Bảng danh sách thiết bị */}
               <div style={{ borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -2104,7 +1890,6 @@ export const EmployCusto: React.FC = () => {
                       <th style={{ padding: '10px 12px', textAlign: 'center', width: '50px' }}>STT</th>
                       <th style={{ padding: '10px 12px', textAlign: 'left' }}>Mã Thiết Bị (device_code)</th>
                       <th style={{ padding: '10px 12px', textAlign: 'left' }}>Tên Thiết Bị</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'center' }}>Loại</th>
                       <th style={{ padding: '10px 12px', textAlign: 'center' }}>Slave Address</th>
                       <th style={{ padding: '10px 12px', textAlign: 'left' }}>Khu vực / Tầng</th>
                       <th style={{ padding: '10px 12px', textAlign: 'center', width: '60px' }}>Xóa</th>
@@ -2113,8 +1898,8 @@ export const EmployCusto: React.FC = () => {
                   <tbody>
                     {deviceModalProject.devices.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
-                          Chưa có thiết bị nào được gắn với Gateway này. Hãy thêm thiết bị ở khung trên!
+                        <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                          Chưa có thiết bị nào được gắn với Gateway này.
                         </td>
                       </tr>
                     ) : (
@@ -2125,26 +1910,6 @@ export const EmployCusto: React.FC = () => {
                             {dev.device_code}
                           </td>
                           <td style={{ padding: '10px 12px', fontWeight: 500, color: '#0f172a' }}>{dev.device_name}</td>
-                          <td style={{ textAlign: 'center', padding: '10px 12px' }}>
-                            <span
-                              style={{
-                                padding: '3px 8px',
-                                borderRadius: '6px',
-                                fontSize: '0.74rem',
-                                fontWeight: 600,
-                                backgroundColor:
-                                  dev.device_type === 'sensor' ? '#eff6ff' :
-                                    dev.device_type === 'motor' ? '#fef3c7' :
-                                      dev.device_type === 'light' ? '#ecfdf5' : '#f5f3ff',
-                                color:
-                                  dev.device_type === 'sensor' ? '#1d4ed8' :
-                                    dev.device_type === 'motor' ? '#b45309' :
-                                      dev.device_type === 'light' ? '#047857' : '#6d28d9'
-                              }}
-                            >
-                              {dev.device_type}
-                            </span>
-                          </td>
                           <td style={{ textAlign: 'center', padding: '10px 12px', fontWeight: 600, color: '#334155' }}>
                             Modbus #{dev.slave_address}
                           </td>

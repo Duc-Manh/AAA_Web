@@ -305,53 +305,6 @@ export const DashEquip: React.FC = () => {
   const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
   const totalValue = items.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
 
-  // Hiển thị badge Loại thiết bị
-  const renderDeviceTypeBadge = (type?: string) => {
-    const rawVal = (type || '').trim();
-    const val = rawVal.toLowerCase();
-
-    const typeMap: Record<string, { label: string; bg: string; color: string }> = {
-      sensor: { label: 'Cảm biến (sensor)', bg: '#eff6ff', color: '#1d4ed8' },
-      motor: { label: 'Động cơ (motor)', bg: '#fef3c7', color: '#b45309' },
-      valve: { label: 'Van (valve)', bg: '#f3e8ff', color: '#7e22ce' },
-      gateway: { label: 'IoTGateway (gateway)', bg: '#ecfdf5', color: '#047857' },
-      hmi: { label: 'Màn hình HMI (hmi)', bg: '#fdf2f8', color: '#be185d' },
-      switch: { label: 'Công tắc (switch)', bg: '#e0f2fe', color: '#0369a1' },
-      socket: { label: 'Ổ cắm (socket)', bg: '#e0e7ff', color: '#4338ca' },
-      controller: { label: 'Bộ điều khiển (controller)', bg: '#ede9fe', color: '#6d28d9' },
-      light: { label: 'Chiếu sáng (light)', bg: '#fef9c3', color: '#a16207' },
-      meter: { label: 'Đo lường (meter)', bg: '#fae8ff', color: '#86198f' },
-      line: { label: 'Dây điện (line)', bg: '#fee2e2', color: '#b91c1c' },
-      cable: { label: 'Cáp mạng (cable)', bg: '#ccfbf1', color: '#0f766e' },
-      signal: { label: 'Dây tín hiệu (signal)', bg: '#ffedd5', color: '#c2410c' },
-      distribute: { label: 'Tủ điện (distribute)', bg: '#f1f5f9', color: '#334155' },
-      cb: { label: 'Aptomat (cb)', bg: '#ffe4e6', color: '#be123c' },
-      cc: { label: 'Cầu chì (cc)', bg: '#fef3c7', color: '#92400e' },
-      crim: { label: 'Kìm bấm mạng (crim)', bg: '#f3f4f6', color: '#374151' },
-      cut: { label: 'Kìm cắt (cut)', bg: '#f3f4f6', color: '#374151' },
-      screw: { label: 'Tuốc nơ vít 4 chấu (screw)', bg: '#f3f4f6', color: '#374151' },
-      flat: { label: 'Tuốc nơ vít dẹp (flat)', bg: '#f3f4f6', color: '#374151' },
-      multi: { label: 'Đồng hồ vạn năng (multi)', bg: '#e0e7ff', color: '#3730a3' },
-      trunk: { label: 'Máng nhựa (trunk)', bg: '#f1f5f9', color: '#475569' },
-      lug: { label: 'Đầu cốt (lug)', bg: '#fef3c7', color: '#78350f' },
-    };
-
-    if (typeMap[val]) {
-      const item = typeMap[val];
-      return (
-        <span style={{ backgroundColor: item.bg, color: item.color, padding: '3px 8px', borderRadius: '6px', fontWeight: 600, fontSize: '0.78rem' }}>
-          {item.label}
-        </span>
-      );
-    }
-
-    return (
-      <span style={{ backgroundColor: '#f1f5f9', color: '#475569', padding: '3px 8px', borderRadius: '6px', fontWeight: 600, fontSize: '0.78rem' }}>
-        {rawVal || 'Cảm biến (sensor)'}
-      </span>
-    );
-  };
-
   // Badge màu theo tình trạng
   const renderStatusBadge = (status: string | number) => {
     const s = String(status || '').trim();
@@ -424,8 +377,8 @@ export const DashEquip: React.FC = () => {
       <div className="dash-main">
         {/* TOP NAVBAR */}
         <DashHeader
-          title="Quản Lý Thiết Bị Và Kho Hàng"
-          subtitle="Quản lý danh mục thiết bị tự động hoá, cảm biến IoT và kho hàng 3AHOME"
+          title="Quản lý thiết bị IoTGateway"
+          subtitle="Quản lý danh mục IoTGateway được dùng trong dự án"
           isMobileOpen={isMobileOpen}
           setIsMobileOpen={setIsMobileOpen}
           currentFullName={currentFullName}
@@ -476,7 +429,7 @@ export const DashEquip: React.FC = () => {
                 <Package size={24} />
               </div>
               <div>
-                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>TỔNG MÃ VẬT TƯ</div>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>TỔNG MÃ IOTGATEWAY</div>
                 <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#0f172a' }}>{items.length}</div>
               </div>
             </div>
@@ -584,7 +537,7 @@ export const DashEquip: React.FC = () => {
                   <Search size={16} color="#64748b" />
                   <input
                     type="text"
-                    placeholder="Tìm theo Mã thiết bị, Tên vật tư, Số chứng từ..."
+                    placeholder="Tìm theo Mã thiết bị, Tên IotGateway"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     style={{
@@ -693,10 +646,11 @@ export const DashEquip: React.FC = () => {
                 <thead>
                   <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', whiteSpace: 'nowrap' }}>
                     <th style={{ padding: '12px 14px', width: '45px', textAlign: 'center' }}>STT</th>
-                    <th style={{ padding: '12px 14px' }}>Mã thiết bị</th>
-                    <th style={{ padding: '12px 14px', minWidth: '220px' }}>Tên vật tư</th>
-                    <th style={{ padding: '12px 14px', textAlign: 'center', minWidth: '150px' }}>Loại thiết bị</th>
-                    <th style={{ padding: '12px 14px', textAlign: 'center' }}>Đơn vị</th>
+                    <th style={{ padding: '12px 14px' }}>
+                      <div>Mã thiết bị</div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 500, color: '#64748b', fontFamily: 'monospace' }}>device_code</div>
+                    </th>
+                    <th style={{ padding: '12px 14px', minWidth: '220px' }}>Tên IoTGateway</th>
                     <th style={{ padding: '12px 14px', textAlign: 'center' }}>Số lượng</th>
                     <th style={{ padding: '12px 14px', textAlign: 'center' }}>Số lượng xuất</th>
                     <th style={{ padding: '12px 14px', textAlign: 'center' }}>Số lượng còn lại</th>
@@ -709,13 +663,13 @@ export const DashEquip: React.FC = () => {
                 <tbody>
                   {loading && items.length === 0 ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
                         Đang tải danh sách vật tư...
                       </td>
                     </tr>
                   ) : filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '48px 20px', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan={10} style={{ padding: '48px 20px', textAlign: 'center', color: '#64748b' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                           <AlertCircle size={32} color="#94a3b8" />
                           <div style={{ fontWeight: 600 }}>Không tìm thấy vật tư nào</div>
@@ -744,12 +698,6 @@ export const DashEquip: React.FC = () => {
                         </td>
                         <td style={{ padding: '12px 14px', fontWeight: 600, color: '#0f172a', minWidth: '220px' }}>
                           {item.name}
-                        </td>
-                        <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {renderDeviceTypeBadge(item.type)}
-                        </td>
-                        <td style={{ padding: '12px 14px', textAlign: 'center', color: '#475569', whiteSpace: 'nowrap' }}>
-                          {item.unit || 'Cái'}
                         </td>
                         <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <span style={{ fontWeight: 700, color: '#0f172a', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#f1f5f9' }}>
@@ -910,7 +858,7 @@ export const DashEquip: React.FC = () => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
-                    {editingItem ? 'Chỉnh Sửa Thông Tin Vật Tư' : 'Thêm Vật Tư Mới Vào Kho'}
+                    {editingItem ? 'Chỉnh sửa Thông tin IoTGateway' : 'Thêm IotGateway vào dự án'}
                   </h3>
                 </div>
               </div>
@@ -957,7 +905,7 @@ export const DashEquip: React.FC = () => {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Tên vật tư <span style={{ color: '#ef4444' }}>*</span>
+                    Tên IotGateway <span style={{ color: '#ef4444' }}>*</span>
                   </label>
                   <input
                     type="text"
@@ -974,78 +922,6 @@ export const DashEquip: React.FC = () => {
                       outline: 'none'
                     }}
                   />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Loại thiết bị <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      fontSize: '0.85rem',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      outline: 'none',
-                      backgroundColor: '#ffffff'
-                    }}
-                  >
-                    <option value="sensor">Cảm biến (sensor)</option>
-                    <option value="motor">Động cơ (motor)</option>
-                    <option value="valve">Van (valve)</option>
-                    <option value="gateway">IoTGateway (gateway)</option>
-                    <option value="hmi">Màn hình HMI (hmi)</option>
-                    <option value="switch">Công tắc (switch)</option>
-                    <option value="socket">Ổ cắm (socket)</option>
-                    <option value="controller">Bộ điều khiển (controller)</option>
-                    <option value="light">Chiếu sáng (light)</option>
-                    <option value="meter">Đo lường (meter)</option>
-                    <option value="line">Dây điện (line)</option>
-                    <option value="cable">Cáp mạng (cable)</option>
-                    <option value="signal">Dây tín hiệu (signal)</option>
-                    <option value="distribute">Tủ điện (distribute)</option>
-                    <option value="cb">Aptomat (cb)</option>
-                    <option value="cc">Cầu chì (cc)</option>
-                    <option value="crim">Kìm bấm mạng (crim)</option>
-                    <option value="cut">Kìm cắt (cut)</option>
-                    <option value="screw">Tuốc nơ vít 4 chấu (screw)</option>
-                    <option value="flat">Tuốc nơ vít dẹp (flat)</option>
-                    <option value="multi">Đồng hồ vạn năng (multi)</option>
-                    <option value="trunk">Máng nhựa (trunk)</option>
-                    <option value="lug">Đầu cốt (lug)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Đơn vị tính <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <select
-                    value={formUnit.toLowerCase()}
-                    onChange={(e) => setFormUnit(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      fontSize: '0.85rem',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      outline: 'none',
-                      backgroundColor: '#ffffff'
-                    }}
-                  >
-                    <option value="bộ">bộ</option>
-                    <option value="cái">cái</option>
-                    <option value="hộp">hộp</option>
-                    <option value="m">m</option>
-                    <option value="cuộn">cuộn</option>
-                    <option value="sợi">sợi</option>
-                    {!['bộ', 'cái', 'hộp', 'm', 'cuộn', 'sợi'].includes(formUnit.toLowerCase()) && formUnit && (
-                      <option value={formUnit}>{formUnit}</option>
-                    )}
-                  </select>
                 </div>
 
                 <div>
