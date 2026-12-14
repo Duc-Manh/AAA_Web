@@ -365,6 +365,38 @@ export const DashCusto: React.FC = () => {
     return matchQuery && matchStatus && matchGateway;
   });
 
+  const projectTableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
+  const projectTableBodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const [projectTableMaxHeight, setProjectTableMaxHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (filteredProjects.length <= 10) {
+      setProjectTableMaxHeight(null);
+      return;
+    }
+
+    const measureTenRows = () => {
+      const theadHeight = projectTableHeaderRef.current?.getBoundingClientRect().height || 46;
+      const rows = projectTableBodyRef.current?.querySelectorAll('tr');
+      if (!rows || rows.length === 0) return;
+      let totalRowsHeight = 0;
+      const limit = Math.min(10, rows.length);
+      for (let i = 0; i < limit; i += 1) {
+        totalRowsHeight += rows[i].getBoundingClientRect().height;
+      }
+      if (totalRowsHeight > 0) {
+        setProjectTableMaxHeight(Math.ceil(theadHeight + totalRowsHeight));
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(measureTenRows);
+    window.addEventListener('resize', measureTenRows);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', measureTenRows);
+    };
+  }, [filteredProjects.length, searchQuery, filterStatus, filterGatewayStatus]);
+
   // Thêm thiết bị vào danh sách tạm khi tạo dự án
   const handleAddTempDevice = () => {
     if (!tempDevCode.trim()) {
@@ -1034,22 +1066,32 @@ export const DashCusto: React.FC = () => {
               boxShadow: '0 4px 6px -1px rgba(0,0,0,0.03)'
             }}
           >
-            <div className="dash-table-wrapper" style={{ overflowX: 'auto' }}>
+            <div
+              className="dash-table-wrapper"
+              style={{
+                overflowX: 'auto',
+                overflowY: filteredProjects.length > 10 ? 'auto' : 'visible',
+                maxHeight:
+                  filteredProjects.length > 10
+                    ? `${projectTableMaxHeight ?? 990}px`
+                    : undefined
+              }}
+            >
               <table className="dash-table" style={{ width: '100%', borderCollapse: 'collapse', color: '#000000' }}>
-                <thead>
+                <thead ref={projectTableHeaderRef}>
                   <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                    <th style={{ width: '50px', textAlign: 'center', padding: '12px 10px' }}>STT</th>
-                    <th style={{ minWidth: '190px', textAlign: 'center', padding: '12px 14px' }}>Tên dự án</th>
-                    <th style={{ minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Địa chỉ công trình</th>
-                    <th style={{ minWidth: '170px', textAlign: 'center', padding: '12px 14px' }}>Liên hệ khách hàng</th>
-                    <th style={{ minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Gateway IoT</th>
-                    <th style={{ minWidth: '150px', textAlign: 'center', padding: '12px 14px' }}>Thiết bị kết nối</th>
-                    <th style={{ minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Khu vực / Tầng</th>
-                    <th style={{ minWidth: '120px', textAlign: 'center', padding: '12px 14px' }}>Trạng thái</th>
-                    <th style={{ minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Thao tác</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', width: '50px', textAlign: 'center', padding: '12px 10px' }}>STT</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '190px', textAlign: 'center', padding: '12px 14px' }}>Tên dự án</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Địa chỉ công trình</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '170px', textAlign: 'center', padding: '12px 14px' }}>Liên hệ khách hàng</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '180px', textAlign: 'center', padding: '12px 14px' }}>Gateway IoT</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '150px', textAlign: 'center', padding: '12px 14px' }}>Thiết bị kết nối</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Khu vực / Tầng</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '120px', textAlign: 'center', padding: '12px 14px' }}>Trạng thái</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0', minWidth: '130px', textAlign: 'center', padding: '12px 14px' }}>Thao tác</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={projectTableBodyRef}>
                   {filteredProjects.length === 0 ? (
                     <tr>
                       <td colSpan={9} style={{ textAlign: 'center', padding: '40px 16px' }}>
