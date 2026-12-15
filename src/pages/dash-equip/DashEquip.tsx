@@ -887,7 +887,7 @@ export const DashEquip: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="Ví dụ: GW_3ONEDATA_01"
+                    placeholder="IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]"
                     value={formDeviceCode}
                     onChange={(e) => setFormDeviceCode(e.target.value)}
                     style={{
@@ -910,7 +910,7 @@ export const DashEquip: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="Ví dụ: Cảm biến nhiệt độ SHT30"
+                    placeholder="Đặt tên cho dễ quản lý"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     style={{
