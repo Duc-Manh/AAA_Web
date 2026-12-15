@@ -3017,3 +3017,20 @@ body:has(.dash-page-container) .entertain-widget,
     transform: rotate(360deg);
   }
 }
+
+.device-code-placeholder-marquee {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform;
+  animation: deviceCodePlaceholderMarquee 7.5s linear infinite;
+}
+
+@keyframes deviceCodePlaceholderMarquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}

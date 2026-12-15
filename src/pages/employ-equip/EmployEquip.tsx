@@ -71,6 +71,7 @@ export const EmployEquip: React.FC = () => {
 
   // Form states
   const [formDeviceCode, setFormDeviceCode] = useState('');
+  const [isDeviceCodeFocused, setIsDeviceCodeFocused] = useState(false);
   const [formName, setFormName] = useState('');
   const [formType, setFormType] = useState('sensor');
   const [formUnit, setFormUnit] = useState('cái');
@@ -877,23 +878,72 @@ export const EmployEquip: React.FC = () => {
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
                     Mã thiết bị (device_code) <span style={{ color: '#ef4444' }}>*</span>
                   </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]"
-                    value={formDeviceCode}
-                    onChange={(e) => setFormDeviceCode(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px',
-                      fontSize: '0.85rem',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      outline: 'none',
-                      fontFamily: 'monospace',
-                      textTransform: 'uppercase'
-                    }}
-                  />
+                  <div style={{ position: 'relative', width: '100%' }}>
+                    <input
+                      type="text"
+                      required
+                      aria-label="IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]"
+                      placeholder=""
+                      value={formDeviceCode}
+                      onFocus={() => setIsDeviceCodeFocused(true)}
+                      onBlur={() => setIsDeviceCodeFocused(false)}
+                      onChange={(e) => setFormDeviceCode(e.target.value)}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '9px 12px',
+                        fontSize: '0.85rem',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        outline: 'none',
+                        fontFamily: 'monospace',
+                        textTransform: 'uppercase'
+                      }}
+                    />
+                    {!formDeviceCode && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: '1px 12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          overflow: 'hidden',
+                          pointerEvents: 'none',
+                          userSelect: 'none'
+                        }}
+                      >
+                        {isDeviceCodeFocused ? (
+                          <div
+                            className="device-code-placeholder-marquee"
+                            style={{
+                              fontSize: '0.85rem',
+                              fontFamily: 'monospace',
+                              color: '#94a3b8'
+                            }}
+                          >
+                            <span style={{ paddingRight: '36px' }}>
+                              IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]
+                            </span>
+                            <span style={{ paddingRight: '36px' }}>
+                              IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              whiteSpace: 'nowrap',
+                              fontSize: '0.85rem',
+                              fontFamily: 'monospace',
+                              color: '#94a3b8'
+                            }}
+                          >
+                            IOTGW_[Hãng sản xuất]_[dd/mm/yyyy]_[stt]
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div>
