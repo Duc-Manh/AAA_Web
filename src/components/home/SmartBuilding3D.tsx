@@ -26,7 +26,7 @@ const SUBSYSTEMS: SubsystemInfo[] = [
     id: 'bms_software',
     name: 'Phần mềm BMS',
     badge: 'Máy tính trung tâm',
-    color: '#2563eb',
+    color: '#105ca8',
     floorRange: 'Trung tâm điều hành',
     metrics: [
       { label: 'Giao diện', value: 'Web / 3D' },
@@ -159,7 +159,7 @@ export const SmartBuilding3D: React.FC = () => {
       const ambientLight = new THREE.AmbientLight(0xffffff, 1.3);
       scene.add(ambientLight);
 
-      const mainLight = new THREE.DirectionalLight(0x2563eb, 1.0);
+      const mainLight = new THREE.DirectionalLight(0x105ca8, 1.0);
       mainLight.position.set(60, 90, 50);
       scene.add(mainLight);
 
@@ -188,9 +188,9 @@ export const SmartBuilding3D: React.FC = () => {
         polygonOffsetUnits: 1
       });
 
-      // Toàn bộ nét liền, không nét đứt, màu var(--color-primary) (#2563eb)
+      // Toàn bộ nét liền, không nét đứt, màu #105ca8
       const edgeMaterial = new THREE.LineBasicMaterial({
-        color: 0x2563eb,
+        color: 0x105ca8,
         linewidth: 2,
         depthTest: true
       });
@@ -425,13 +425,13 @@ export const SmartBuilding3D: React.FC = () => {
       const num = mesh.userData.floorNumber;
 
       let isHighlight = false;
-      let highlightColor = 0x2563eb;
-      let emissiveColor = 0x1d4ed8;
+      let highlightColor = 0x105ca8;
+      let emissiveColor = 0x0d4d8c;
 
       if (activeSubsystem === 'bms_software') {
         isHighlight = true;
         highlightColor = 0xdbeafe;
-        emissiveColor = 0x2563eb;
+        emissiveColor = 0x105ca8;
       } else if (activeSubsystem === 'ddc_ip') {
         isHighlight = tag === 'rooftop' || tag === 'base';
         highlightColor = 0x0284c7;

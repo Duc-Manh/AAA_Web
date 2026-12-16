@@ -4,6 +4,7 @@ import { Header } from '../../components/common/Header';
 import { Footer } from '../../components/common/Footer';
 import { Contact } from '../../components/common/Contact';
 import { SmartBuilding3D } from '../../components/home/SmartBuilding3D';
+import { HomeProfile } from './widgets/HomeProfile';
 import slide1 from '../../assets/images/slide1.png';
 import slide2 from '../../assets/images/slide2.png';
 import slide3 from '../../assets/images/slide3.png';
@@ -25,9 +26,7 @@ import {
   User,
   Phone,
   Send,
-  Check,
-  Download,
-  X
+  Check
 } from 'lucide-react';
 
 const BRAND_LOGOS = [
@@ -402,19 +401,6 @@ export const Home: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
-  useEffect(() => {
-    if (!isProfileModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsProfileModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isProfileModalOpen]);
-
   // Vanta.NET 3D animated background ref
   const vantaRef = useRef<HTMLDivElement>(null);
   const vantaEffect = useRef<any>(null);
@@ -433,7 +419,7 @@ export const Home: React.FC = () => {
             minWidth: 200.0,
             scale: 1.0,
             scaleMobile: 1.0,
-            color: 0x2563eb, // var(--color-primary)
+            color: 0x105ca8, // #105ca8
             backgroundColor: 0xffffff,
             backgroundAlpha: 0.0,
             points: 10.0,
@@ -712,7 +698,7 @@ export const Home: React.FC = () => {
   }, []);
 
   return (
-    <div className="landing-page-root">
+    <div className="landing-page-root home-page-root">
       {/* 1. TOP NAVIGATION BAR */}
       <Header />
 
@@ -1341,140 +1327,10 @@ export const Home: React.FC = () => {
       <Footer />
 
       {/* Modal Hồ sơ năng lực (Video 3AH.mp4 + nút Tải PDF 3AH.pdf) */}
-      {isProfileModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Hồ sơ năng lực 3AHOME"
-          onClick={() => setIsProfileModalOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-            backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px'
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '880px',
-              backgroundColor: '#ffffff',
-              borderRadius: '18px',
-              overflow: 'hidden',
-              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
-              border: '1px solid rgba(226, 232, 240, 0.9)',
-              display: 'flex',
-              flexDirection: 'column'
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px 20px',
-                backgroundColor: '#f8fafc',
-                borderBottom: '1px solid #e2e8f0'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '1.02rem', fontWeight: 700, color: '#0f172a' }}>
-                  Hồ sơ năng lực 3AHOME Việt Nam
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Đóng khung hồ sơ năng lực"
-                onClick={() => setIsProfileModalOpen(false)}
-                style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '10px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: '#475569',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer'
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Khung chiếu Video */}
-            <div
-              style={{
-                width: '100%',
-                aspectRatio: '16 / 9',
-                maxHeight: '70vh',
-                backgroundColor: '#020617',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <video
-                src="/profile/3AH.mp4"
-                controls
-                autoPlay
-                playsInline
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'block',
-                  objectFit: 'contain'
-                }}
-              />
-            </div>
-
-            {/* Footer với nút Tải PDF */}
-            <div
-              style={{
-                padding: '16px 20px',
-                backgroundColor: '#ffffff',
-                borderTop: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '12px',
-                flexWrap: 'wrap'
-              }}
-            >
-              <a
-                href="/profile/3AH.pdf"
-                download="Ho-so-nang-luc-3AHOME.pdf"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  padding: '10px 24px',
-                  borderRadius: '10px',
-                  backgroundColor: '#1D58BB',
-                  color: '#ffffff',
-                  fontSize: '0.92rem',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                  boxShadow: '0 6px 16px rgba(29, 88, 187, 0.25)',
-                  cursor: 'pointer'
-                }}
-              >
-                <Download size={17} />
-                <span>Tải PDF</span>
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
+      <HomeProfile
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+      />
 
       {/* Nút liên hệ nhanh (Zalo & Hotline) */}
       <Contact />
