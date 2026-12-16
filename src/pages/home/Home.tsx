@@ -25,7 +25,9 @@ import {
   User,
   Phone,
   Send,
-  Check
+  Check,
+  Download,
+  X
 } from 'lucide-react';
 
 const BRAND_LOGOS = [
@@ -398,6 +400,20 @@ export const Home: React.FC = () => {
   });
   const [consultSubmitted, setConsultSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isProfileModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsProfileModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isProfileModalOpen]);
 
   // Vanta.NET 3D animated background ref
   const vantaRef = useRef<HTMLDivElement>(null);
@@ -722,7 +738,14 @@ export const Home: React.FC = () => {
             </p>
 
             <div className="hero-btn-row">
-              <a href="#trial" className="btn-hero-primary-saas">
+              <a
+                href="#profile"
+                className="btn-hero-primary-saas"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setIsProfileModalOpen(true);
+                }}
+              >
                 <span>Hồ sơ năng lực</span>
               </a>
               <a href="#project" className="btn-hero-outline-saas">
@@ -1316,6 +1339,142 @@ export const Home: React.FC = () => {
           11. FOOTER
          =================================================================== */}
       <Footer />
+
+      {/* Modal Hồ sơ năng lực (Video 3AH.mp4 + nút Tải PDF 3AH.pdf) */}
+      {isProfileModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hồ sơ năng lực 3AHOME"
+          onClick={() => setIsProfileModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '880px',
+              backgroundColor: '#ffffff',
+              borderRadius: '18px',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+              border: '1px solid rgba(226, 232, 240, 0.9)',
+              display: 'flex',
+              flexDirection: 'column'
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '14px 20px',
+                backgroundColor: '#f8fafc',
+                borderBottom: '1px solid #e2e8f0'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.02rem', fontWeight: 700, color: '#0f172a' }}>
+                  Hồ sơ năng lực 3AHOME Việt Nam
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng khung hồ sơ năng lực"
+                onClick={() => setIsProfileModalOpen(false)}
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#475569',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Khung chiếu Video */}
+            <div
+              style={{
+                width: '100%',
+                aspectRatio: '16 / 9',
+                maxHeight: '70vh',
+                backgroundColor: '#020617',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <video
+                src="/profile/3AH.mp4"
+                controls
+                autoPlay
+                playsInline
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: 'block',
+                  objectFit: 'contain'
+                }}
+              />
+            </div>
+
+            {/* Footer với nút Tải PDF */}
+            <div
+              style={{
+                padding: '16px 20px',
+                backgroundColor: '#ffffff',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '12px',
+                flexWrap: 'wrap'
+              }}
+            >
+              <a
+                href="/profile/3AH.pdf"
+                download="Ho-so-nang-luc-3AHOME.pdf"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '10px 24px',
+                  borderRadius: '10px',
+                  backgroundColor: '#1D58BB',
+                  color: '#ffffff',
+                  fontSize: '0.92rem',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  boxShadow: '0 6px 16px rgba(29, 88, 187, 0.25)',
+                  cursor: 'pointer'
+                }}
+              >
+                <Download size={17} />
+                <span>Tải PDF</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Nút liên hệ nhanh (Zalo & Hotline) */}
       <Contact />
