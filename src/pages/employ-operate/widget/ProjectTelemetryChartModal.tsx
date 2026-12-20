@@ -1000,7 +1000,7 @@ export const ProjectTelemetryChartModal: React.FC<ProjectTelemetryChartModalProp
               }}
             >
               <RefreshCw size={24} className="spin" color="#1D58BB" />
-              <span>Đang tải dữ liệu viễn trắc từ bảng telemetry_data...</span>
+              <span>Đang tải dữ liệu vận hành...</span>
             </div>
           ) : error ? (
             <div

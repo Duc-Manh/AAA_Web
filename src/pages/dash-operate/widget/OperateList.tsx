@@ -431,6 +431,64 @@ export const ChannelExportModal: React.FC<ChannelExportModalProps> = ({ project,
             </div>
           </div>
 
+          {/* Hàng thông tin Topic & xác thực MQTT */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: '10px 18px',
+              marginBottom: '16px',
+              padding: '12px 14px',
+              backgroundColor: '#f8fafc',
+              borderRadius: '10px',
+              border: '1px solid #e2e8f0',
+              fontSize: '0.8rem'
+            }}
+          >
+            <div style={{ minWidth: '210px', flex: '1.5 1 210px' }}>
+              <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600 }}>TOPIC TO PUBLISH</div>
+              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#1D58BB', marginTop: '2px', wordBreak: 'break-all' }}>
+                {(project.devices.length > 0
+                  ? project.devices.map((d) => d.device_code || `DEV_${d.device_id}`)
+                  : ['[Mã thiết bị]']
+                ).map((code) => (
+                  <div key={`pub-${code}`}>3ahome/telemetry/{code}</div>
+                ))}
+              </div>
+            </div>
+            <div style={{ minWidth: '240px', flex: '1.8 1 240px' }}>
+              <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600 }}>TOPIC TO SUBSCRIBE</div>
+              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0f766e', marginTop: '2px', wordBreak: 'break-all' }}>
+                {(project.devices.length > 0
+                  ? project.devices.map((d) => d.device_code || `DEV_${d.device_id}`)
+                  : ['[Mã thiết bị]']
+                ).map((code) => (
+                  <div key={`sub-${code}`}>3ahome/telemetry/{code}/cmd/#</div>
+                ))}
+              </div>
+            </div>
+            <div style={{ minWidth: '90px', flex: '0.7 1 90px' }}>
+              <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600 }}>PROTOCOL</div>
+              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                mqtt / tcp
+              </div>
+            </div>
+            <div style={{ minWidth: '120px', flex: '0.95 1 120px' }}>
+              <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600 }}>USERNAME</div>
+              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                3ahome_gateway
+              </div>
+            </div>
+            <div style={{ minWidth: '105px', flex: '0.85 1 105px' }}>
+              <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600 }}>PASSWORD</div>
+              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                3ahome@2026
+              </div>
+            </div>
+          </div>
+
           {/* Bảng danh sách kênh */}
           <div style={{ marginBottom: '18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
