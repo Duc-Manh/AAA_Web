@@ -48,7 +48,7 @@ export interface TelemetryDeviceRow {
   timer?: string | null;
   device_groups?: string | null;
   units?: string | null;
-  feedback?: string | null;
+  feedback?: string | null; alarm?: string | null;
   recorded_at: string;
 }
 
@@ -320,6 +320,13 @@ export const getMaxMIndex = (rows: any[]): number => {
         if (num > maxIdx) maxIdx = num;
       }
     });
+    parseMColList(r?.alarm).forEach((k) => {
+      const match = k.match(/^m(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxIdx) maxIdx = num;
+      }
+    });
   });
   return maxIdx;
 };
@@ -479,7 +486,7 @@ export const EmployOperate: React.FC = () => {
   // Trạng thái nhập / sửa ghi chú (note) dạng JSON mapping m1, m2, m3... và xem cửa sổ chi tiết note
   const [editingNoteGroupKey, setEditingNoteGroupKey] = useState<string | null>(null);
   const [noteDraftMap, setNoteDraftMap] = useState<Record<string, string>>({});
-  const [noteTypeDraftMap, setNoteTypeDraftMap] = useState<Record<string, 'meter' | 'control' | 'setup' | 'timer'>>({});
+  const [noteTypeDraftMap, setNoteTypeDraftMap] = useState<Record<string, 'meter' | 'control' | 'setup' | 'timer' | 'alarm'>>({});
   const [noteUnitDraftMap, setNoteUnitDraftMap] = useState<Record<string, string>>({});
   const [noteGroupNameDraft, setNoteGroupNameDraft] = useState<string>('');
   const [expandedNoteGroups, setExpandedNoteGroups] = useState<Record<string, boolean>>({});
@@ -494,6 +501,7 @@ export const EmployOperate: React.FC = () => {
     controlMap?: Record<string, string>;
     setupMap?: Record<string, string>;
     timerMap?: Record<string, string>;
+    alarmMap?: Record<string, string>;
   } | null>(null);
   const [noteDropdownMenu, setNoteDropdownMenu] = useState<{
     device_id: number;
@@ -505,6 +513,7 @@ export const EmployOperate: React.FC = () => {
     controlMap: Record<string, string>;
     setupMap: Record<string, string>;
     timerMap: Record<string, string>;
+    alarmMap?: Record<string, string>;
     entries: {
       mKey: string;
       typeLabel: string;
@@ -515,7 +524,7 @@ export const EmployOperate: React.FC = () => {
       label: string;
     }[];
     parsedMap: Record<string, string>;
-    initTypes: Record<string, 'meter' | 'control' | 'setup' | 'timer'>;
+    initTypes: Record<string, 'meter' | 'control' | 'setup' | 'timer' | 'alarm'>;
     top: number;
     left: number;
     width: number;
@@ -543,14 +552,14 @@ export const EmployOperate: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const pollTimerRef = useRef<any>(null);
   const meterControlCacheRef = useRef<
-    Record<string, { meter?: string; control?: string; setup?: string; timer?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }>
+    Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }>
   >((() => {
     try {
       const saved = localStorage.getItem('aaa_telemetry_meter_control_cache');
       if (!saved) return {};
       const parsed = JSON.parse(saved);
       if (!parsed || typeof parsed !== 'object') return {};
-      const cleaned: Record<string, { meter?: string; control?: string; setup?: string; timer?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }> = {};
+      const cleaned: Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }> = {};
       Object.entries(parsed).forEach(([k, v]: [string, any]) => {
         if (v && typeof v === 'object') {
           cleaned[k] = {
@@ -558,6 +567,7 @@ export const EmployOperate: React.FC = () => {
             control: normalizeMeterControlValue(v.control),
             setup: normalizeMeterControlValue(v.setup),
             timer: normalizeMeterControlValue(v.timer),
+            alarm: normalizeMeterControlValue(v.alarm),
             device_groups: normalizeMeterControlValue(v.device_groups),
             units: normalizeMeterControlValue(v.units),
             feedback: normalizeMeterControlValue(v.feedback),
@@ -579,11 +589,13 @@ export const EmployOperate: React.FC = () => {
     timerStr = '',
     deviceGroupsStr?: string,
     unitsStr?: string,
-    feedbackStr?: string
+    feedbackStr?: string,
+    alarmStr?: string
   ) => {
     const prevGroups = meterControlCacheRef.current[devKey]?.device_groups || '';
     const prevUnits = meterControlCacheRef.current[devKey]?.units || '';
     const prevFeedback = meterControlCacheRef.current[devKey]?.feedback || '';
+    const prevAlarm = meterControlCacheRef.current[devKey]?.alarm || '';
     meterControlCacheRef.current = {
       ...meterControlCacheRef.current,
       [devKey]: {
@@ -591,6 +603,10 @@ export const EmployOperate: React.FC = () => {
         control: normalizeMeterControlValue(controlStr),
         setup: normalizeMeterControlValue(setupStr),
         timer: normalizeMeterControlValue(timerStr),
+        alarm:
+          alarmStr !== undefined
+            ? normalizeMeterControlValue(alarmStr)
+            : prevAlarm,
         device_groups:
           deviceGroupsStr !== undefined
             ? normalizeMeterControlValue(deviceGroupsStr)
@@ -768,6 +784,44 @@ export const EmployOperate: React.FC = () => {
     );
   };
 
+  const resolveDeviceAlarmRaw = (dev: TelemetryDeviceRow, rows: TelemetryDeviceRow[]): string => {
+    const dKey = dev.device_code || String(dev.device_id);
+    const cached = meterControlCacheRef.current[dKey];
+    const isRecentLocalSave = Boolean(cached?.updatedAt && Date.now() - cached.updatedAt < 10000);
+    if (isRecentLocalSave && cached && cached.alarm !== undefined) {
+      return normalizeMeterControlValue(cached.alarm);
+    }
+    const mergedMap: Record<string, string> = {};
+    const collect = (val: any) => {
+      const parsed = parseMeterControlMap(val);
+      Object.entries(parsed).forEach(([k, v]) => {
+        if (!(k in mergedMap) || (mergedMap[k] === '' && v !== '')) {
+          mergedMap[k] = v;
+        }
+      });
+    };
+    collect(dev?.alarm);
+    if (Array.isArray(rows)) {
+      rows.forEach((r) => collect(r?.alarm));
+    }
+    if (Object.keys(mergedMap).length > 0) {
+      return serializeMeterControlMap(mergedMap);
+    }
+    const cachedNorm = normalizeMeterControlValue(cached?.alarm);
+    if (cachedNorm) {
+      const cachedMap = parseMeterControlMap(cachedNorm);
+      if (Object.keys(cachedMap).length > 0) {
+        return serializeMeterControlMap(cachedMap);
+      }
+    }
+    return (
+      normalizeMeterControlValue(dev?.alarm) ||
+      normalizeMeterControlValue(rows?.find((r) => normalizeMeterControlValue(r?.alarm) !== '')?.alarm) ||
+      cachedNorm ||
+      ''
+    );
+  };
+
   const resolveDeviceGroupsRaw = (dev: TelemetryDeviceRow, rows: TelemetryDeviceRow[]): string => {
     const dKey = dev.device_code || String(dev.device_id);
     const cached = meterControlCacheRef.current[dKey];
@@ -864,6 +918,9 @@ export const EmployOperate: React.FC = () => {
       parseMColList(r?.timer).forEach((c) => {
         merged.add(c);
       });
+      parseMColList(r?.alarm).forEach((c) => {
+        merged.add(c);
+      });
       Object.values(parseMeterControlMap(r?.feedback)).forEach((fb) => {
         const lfb = String(fb || '').trim().toLowerCase();
         if (/^m\d+$/i.test(lfb) && !removed.has(lfb)) {
@@ -888,6 +945,7 @@ export const EmployOperate: React.FC = () => {
       control?: string;
       setup?: string;
       timer?: string;
+      alarm?: string;
       device_groups?: string;
       units?: string;
       feedback?: string;
@@ -1040,7 +1098,7 @@ export const EmployOperate: React.FC = () => {
   };
 
   const handleSelectAddColumnType = async (
-    colType: 'meter' | 'control' | 'setup' | 'timer',
+    colType: 'meter' | 'control' | 'setup' | 'timer' | 'alarm',
     selectedUnit?: string,
     withFeedback = false
   ) => {
@@ -1087,7 +1145,7 @@ export const EmployOperate: React.FC = () => {
       return next;
     });
 
-    // Cập nhật cột meter, control, setup, timer, device_groups, units và feedback cho các thiết bị trong dự án và lưu xuống database 3ahome
+    // Cập nhật cột meter, control, setup, timer, alarm, device_groups, units và feedback cho các thiết bị trong dự án và lưu xuống database 3ahome
     for (const dev of devices) {
       const dKey = dev.device_code || String(dev.device_id);
       const devRows = deviceRowsMap[dKey] || [dev];
@@ -1095,6 +1153,7 @@ export const EmployOperate: React.FC = () => {
       const existingControlRaw = resolveDeviceControlRaw(dev, devRows);
       const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
       const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
+      const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
       const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
       const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
       const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1103,51 +1162,66 @@ export const EmployOperate: React.FC = () => {
       const controlMap = parseMeterControlMap(existingControlRaw);
       const setupMap = parseMeterControlMap(existingSetupRaw);
       const timerMap = parseMeterControlMap(existingTimerRaw);
+      const alarmMap = parseMeterControlMap(existingAlarmRaw);
       const unitsMap = parseMeterControlMap(existingUnitsRaw);
       const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
 
       if (colType === 'meter') {
         if (!(nextCol in meterMap)) {
-          meterMap[nextCol] = controlMap[nextCol] || setupMap[nextCol] || timerMap[nextCol] || '';
+          meterMap[nextCol] = controlMap[nextCol] || setupMap[nextCol] || timerMap[nextCol] || alarmMap[nextCol] || '';
         }
         delete controlMap[nextCol];
         delete setupMap[nextCol];
         delete timerMap[nextCol];
+        delete alarmMap[nextCol];
       } else if (colType === 'control') {
         if (!(nextCol in controlMap)) {
-          controlMap[nextCol] = meterMap[nextCol] || setupMap[nextCol] || timerMap[nextCol] || '';
+          controlMap[nextCol] = meterMap[nextCol] || setupMap[nextCol] || timerMap[nextCol] || alarmMap[nextCol] || '';
         }
         delete meterMap[nextCol];
         delete setupMap[nextCol];
         delete timerMap[nextCol];
+        delete alarmMap[nextCol];
         if (feedbackCol) {
           feedbackMap[nextCol] = feedbackCol;
           delete meterMap[feedbackCol];
           delete controlMap[feedbackCol];
           delete setupMap[feedbackCol];
           delete timerMap[feedbackCol];
+          delete alarmMap[feedbackCol];
         }
       } else if (colType === 'setup') {
         if (!(nextCol in setupMap)) {
-          setupMap[nextCol] = meterMap[nextCol] || controlMap[nextCol] || timerMap[nextCol] || '';
+          setupMap[nextCol] = meterMap[nextCol] || controlMap[nextCol] || timerMap[nextCol] || alarmMap[nextCol] || '';
         }
         delete meterMap[nextCol];
         delete controlMap[nextCol];
         delete timerMap[nextCol];
-      } else {
+        delete alarmMap[nextCol];
+      } else if (colType === 'timer') {
         if (!(nextCol in timerMap)) {
-          timerMap[nextCol] = meterMap[nextCol] || controlMap[nextCol] || setupMap[nextCol] || '';
+          timerMap[nextCol] = meterMap[nextCol] || controlMap[nextCol] || setupMap[nextCol] || alarmMap[nextCol] || '';
         }
         delete meterMap[nextCol];
         delete controlMap[nextCol];
         delete setupMap[nextCol];
+        delete alarmMap[nextCol];
         if (feedbackCol) {
           feedbackMap[nextCol] = feedbackCol;
           delete meterMap[feedbackCol];
           delete controlMap[feedbackCol];
           delete setupMap[feedbackCol];
           delete timerMap[feedbackCol];
+          delete alarmMap[feedbackCol];
         }
+      } else {
+        if (!(nextCol in alarmMap)) {
+          alarmMap[nextCol] = meterMap[nextCol] || controlMap[nextCol] || setupMap[nextCol] || timerMap[nextCol] || '';
+        }
+        delete meterMap[nextCol];
+        delete controlMap[nextCol];
+        delete setupMap[nextCol];
+        delete timerMap[nextCol];
       }
 
       const updatedGroups = existingGroups.map((g) => {
@@ -1166,6 +1240,7 @@ export const EmployOperate: React.FC = () => {
       const newControlStr = serializeMeterControlMap(controlMap);
       const newSetupStr = serializeMeterControlMap(setupMap);
       const newTimerStr = serializeMeterControlMap(timerMap);
+      const newAlarmStr = serializeMeterControlMap(alarmMap);
       const newGroupsStr = serializeDeviceGroups(updatedGroups);
       const newUnitsStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1181,7 +1256,8 @@ export const EmployOperate: React.FC = () => {
         newTimerStr,
         newGroupsStr,
         newUnitsStr,
-        newFeedbackStr
+        newFeedbackStr,
+        newAlarmStr
       );
 
       setTelemetryList((prev) =>
@@ -1193,6 +1269,7 @@ export const EmployOperate: React.FC = () => {
                 control: newControlStr,
                 setup: newSetupStr,
                 timer: newTimerStr,
+                alarm: newAlarmStr,
                 device_groups: newGroupsStr || null,
                 units: newUnitsStr || null,
                 feedback: newFeedbackStr || null
@@ -1210,6 +1287,7 @@ export const EmployOperate: React.FC = () => {
             control: newControlStr,
             setup: newSetupStr,
             timer: newTimerStr,
+            alarm: newAlarmStr,
             device_groups: newGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1222,6 +1300,7 @@ export const EmployOperate: React.FC = () => {
         control: newControlStr,
         setup: newSetupStr,
         timer: newTimerStr,
+        alarm: newAlarmStr,
         device_groups: newGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr
@@ -1320,6 +1399,7 @@ export const EmployOperate: React.FC = () => {
       const controlMap = parseMeterControlMap(resolveDeviceControlRaw(dev, devRows));
       const setupMap = parseMeterControlMap(resolveDeviceSetupRaw(dev, devRows));
       const timerMap = parseMeterControlMap(resolveDeviceTimerRaw(dev, devRows));
+      const alarmMap = parseMeterControlMap(resolveDeviceAlarmRaw(dev, devRows));
       const unitsMap = parseMeterControlMap(resolveDeviceUnitsRaw(dev, devRows));
       const feedbackMap = parseMeterControlMap(resolveDeviceFeedbackRaw(dev, devRows));
 
@@ -1335,6 +1415,7 @@ export const EmployOperate: React.FC = () => {
         delete controlMap[ch];
         delete setupMap[ch];
         delete timerMap[ch];
+        delete alarmMap[ch];
         delete unitsMap[ch];
         delete feedbackMap[ch];
       });
@@ -1348,13 +1429,14 @@ export const EmployOperate: React.FC = () => {
       const newControlStr = serializeMeterControlMap(controlMap);
       const newSetupStr = serializeMeterControlMap(setupMap);
       const newTimerStr = serializeMeterControlMap(timerMap);
+      const newAlarmStr = serializeMeterControlMap(alarmMap);
       const newUnitsStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
       );
       const newFeedbackStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
       );
-      saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, nextGroupsStr, newUnitsStr, newFeedbackStr);
+      saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, nextGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
 
       setTelemetryList((prev) =>
         prev.map((item) =>
@@ -1366,6 +1448,7 @@ export const EmployOperate: React.FC = () => {
                 control: newControlStr,
                 setup: newSetupStr,
                 timer: newTimerStr,
+                alarm: newAlarmStr,
                 device_groups: nextGroupsStr || null,
                 units: newUnitsStr || null,
                 feedback: newFeedbackStr || null
@@ -1384,6 +1467,7 @@ export const EmployOperate: React.FC = () => {
             control: newControlStr,
             setup: newSetupStr,
             timer: newTimerStr,
+            alarm: newAlarmStr,
             device_groups: nextGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1396,6 +1480,7 @@ export const EmployOperate: React.FC = () => {
         control: newControlStr,
         setup: newSetupStr,
         timer: newTimerStr,
+        alarm: newAlarmStr,
         device_groups: nextGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr,
@@ -1472,6 +1557,7 @@ export const EmployOperate: React.FC = () => {
         const existingControlRaw = resolveDeviceControlRaw(dev, devRows);
         const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
         const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
+        const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
         const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
         const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
         const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1480,6 +1566,7 @@ export const EmployOperate: React.FC = () => {
         const controlMap = parseMeterControlMap(existingControlRaw);
         const setupMap = parseMeterControlMap(existingSetupRaw);
         const timerMap = parseMeterControlMap(existingTimerRaw);
+        const alarmMap = parseMeterControlMap(existingAlarmRaw);
         const unitsMap = parseMeterControlMap(existingUnitsRaw);
         const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
         toRemoveSet.forEach((remKey) => {
@@ -1487,6 +1574,7 @@ export const EmployOperate: React.FC = () => {
           delete controlMap[remKey];
           delete setupMap[remKey];
           delete timerMap[remKey];
+          delete alarmMap[remKey];
           delete unitsMap[remKey];
           delete feedbackMap[remKey];
         });
@@ -1504,6 +1592,7 @@ export const EmployOperate: React.FC = () => {
         const newControlStr = serializeMeterControlMap(controlMap);
         const newSetupStr = serializeMeterControlMap(setupMap);
         const newTimerStr = serializeMeterControlMap(timerMap);
+        const newAlarmStr = serializeMeterControlMap(alarmMap);
         const newGroupsStr = serializeDeviceGroups(updatedGroups);
         const newUnitsStr = serializeMeterControlMap(
           Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1511,7 +1600,7 @@ export const EmployOperate: React.FC = () => {
         const newFeedbackStr = serializeMeterControlMap(
           Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
         );
-        saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr);
+        saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
 
         setTelemetryList((prev) =>
           prev.map((item) =>
@@ -1522,6 +1611,7 @@ export const EmployOperate: React.FC = () => {
                   control: newControlStr,
                   setup: newSetupStr,
                   timer: newTimerStr,
+                  alarm: newAlarmStr,
                   device_groups: newGroupsStr || null,
                   units: newUnitsStr || null,
                   feedback: newFeedbackStr || null
@@ -1539,6 +1629,7 @@ export const EmployOperate: React.FC = () => {
               control: newControlStr,
               setup: newSetupStr,
               timer: newTimerStr,
+              alarm: newAlarmStr,
               device_groups: newGroupsStr || null,
               units: newUnitsStr || null,
               feedback: newFeedbackStr || null
@@ -1551,6 +1642,7 @@ export const EmployOperate: React.FC = () => {
           control: newControlStr,
           setup: newSetupStr,
           timer: newTimerStr,
+          alarm: newAlarmStr,
           device_groups: newGroupsStr,
           units: newUnitsStr,
           feedback: newFeedbackStr,
@@ -1574,6 +1666,7 @@ export const EmployOperate: React.FC = () => {
     const existingControlRaw = resolveDeviceControlRaw(dev, devRows);
     const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
     const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
+    const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
     const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
     const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
     const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1582,6 +1675,7 @@ export const EmployOperate: React.FC = () => {
     const controlMap = parseMeterControlMap(existingControlRaw);
     const setupMap = parseMeterControlMap(existingSetupRaw);
     const timerMap = parseMeterControlMap(existingTimerRaw);
+    const alarmMap = parseMeterControlMap(existingAlarmRaw);
     const unitsMap = parseMeterControlMap(existingUnitsRaw);
     const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
     const feedbackChannelSet = new Set(
@@ -1605,18 +1699,21 @@ export const EmployOperate: React.FC = () => {
         Object.prototype.hasOwnProperty.call(noteDraftMap, k) ||
         Object.prototype.hasOwnProperty.call(noteDraftMap, k.toUpperCase());
       const draftVal = hasDraft ? String(noteDraftMap[k] ?? noteDraftMap[k.toUpperCase()] ?? '').trim() : undefined;
-      const existingVal = timerMap[k] ?? setupMap[k] ?? controlMap[k] ?? meterMap[k] ?? '';
+      const existingVal = alarmMap[k] ?? timerMap[k] ?? setupMap[k] ?? controlMap[k] ?? meterMap[k] ?? '';
       const finalVal = draftVal !== undefined ? draftVal : existingVal;
-      const chosenType: 'meter' | 'control' | 'setup' | 'timer' =
+      const chosenType: 'meter' | 'control' | 'setup' | 'timer' | 'alarm' =
         noteTypeDraftMap[k] ||
-        (k in timerMap ? 'timer' : k in setupMap ? 'setup' : k in controlMap ? 'control' : 'meter');
+        (k in alarmMap ? 'alarm' : k in timerMap ? 'timer' : k in setupMap ? 'setup' : k in controlMap ? 'control' : 'meter');
 
       delete meterMap[k];
       delete controlMap[k];
       delete setupMap[k];
       delete timerMap[k];
+      delete alarmMap[k];
 
-      if (chosenType === 'timer') {
+      if (chosenType === 'alarm') {
+        alarmMap[k] = finalVal;
+      } else if (chosenType === 'timer') {
         timerMap[k] = finalVal;
       } else if (chosenType === 'setup') {
         setupMap[k] = finalVal;
@@ -1660,6 +1757,7 @@ export const EmployOperate: React.FC = () => {
     const newControlStr = serializeMeterControlMap(controlMap);
     const newSetupStr = serializeMeterControlMap(setupMap);
     const newTimerStr = serializeMeterControlMap(timerMap);
+    const newAlarmStr = serializeMeterControlMap(alarmMap);
     const newGroupsStr = serializeDeviceGroups(updatedGroups);
     const newUnitsStr = serializeMeterControlMap(
       Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1667,7 +1765,7 @@ export const EmployOperate: React.FC = () => {
     const newFeedbackStr = serializeMeterControlMap(
       Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
     );
-    saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr);
+    saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
 
     setSavingNoteDevId(devId);
     try {
@@ -1676,6 +1774,7 @@ export const EmployOperate: React.FC = () => {
         control: newControlStr,
         setup: newSetupStr,
         timer: newTimerStr,
+        alarm: newAlarmStr,
         device_groups: newGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr
@@ -1690,6 +1789,7 @@ export const EmployOperate: React.FC = () => {
                 control: newControlStr,
                 setup: newSetupStr,
                 timer: newTimerStr,
+                alarm: newAlarmStr,
                 device_groups: newGroupsStr || null,
                 units: newUnitsStr || null,
                 feedback: newFeedbackStr || null
@@ -1707,6 +1807,7 @@ export const EmployOperate: React.FC = () => {
             control: newControlStr,
             setup: newSetupStr,
             timer: newTimerStr,
+            alarm: newAlarmStr,
             device_groups: newGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1769,6 +1870,7 @@ export const EmployOperate: React.FC = () => {
       const controlMap = parseMeterControlMap(resolveDeviceControlRaw(dev, devRows));
       const setupMap = parseMeterControlMap(resolveDeviceSetupRaw(dev, devRows));
       const timerMap = parseMeterControlMap(resolveDeviceTimerRaw(dev, devRows));
+      const alarmMap = parseMeterControlMap(resolveDeviceAlarmRaw(dev, devRows));
       const unitsMap = parseMeterControlMap(resolveDeviceUnitsRaw(dev, devRows));
       const feedbackMap = parseMeterControlMap(resolveDeviceFeedbackRaw(dev, devRows));
       const allChannels = getDeviceMColumns(dKey, devRows);
@@ -1781,6 +1883,7 @@ export const EmployOperate: React.FC = () => {
         controlMap,
         setupMap,
         timerMap,
+        alarmMap,
         unitsMap,
         feedbackMap,
         allChannels
@@ -1841,6 +1944,7 @@ export const EmployOperate: React.FC = () => {
           const dbControlMap: Record<string, string> = {};
           const dbSetupMap: Record<string, string> = {};
           const dbTimerMap: Record<string, string> = {};
+          const dbAlarmMap: Record<string, string> = {};
           const dbUnitsMap: Record<string, string> = {};
           const dbFeedbackMap: Record<string, string> = {};
           sorted.forEach((r) => {
@@ -1862,6 +1966,11 @@ export const EmployOperate: React.FC = () => {
             Object.entries(parseMeterControlMap(r.timer)).forEach(([tk, tv]) => {
               if (!(tk in dbTimerMap) || (dbTimerMap[tk] === '' && tv !== '')) {
                 dbTimerMap[tk] = tv;
+              }
+            });
+            Object.entries(parseMeterControlMap(r.alarm)).forEach(([ak, av]) => {
+              if (!(ak in dbAlarmMap) || (dbAlarmMap[ak] === '' && av !== '')) {
+                dbAlarmMap[ak] = av;
               }
             });
             Object.entries(parseMeterControlMap(r.units)).forEach(([uk, uv]) => {
@@ -1891,6 +2000,10 @@ export const EmployOperate: React.FC = () => {
             Object.keys(dbTimerMap).length > 0
               ? serializeMeterControlMap(dbTimerMap)
               : normalizeMeterControlValue(sorted.find((r) => normalizeMeterControlValue(r.timer) !== '')?.timer);
+          const dbAlarm =
+            Object.keys(dbAlarmMap).length > 0
+              ? serializeMeterControlMap(dbAlarmMap)
+              : normalizeMeterControlValue(sorted.find((r) => normalizeMeterControlValue(r.alarm) !== '')?.alarm);
           const dbDeviceGroups = normalizeMeterControlValue(
             sorted.find((r) => normalizeMeterControlValue(r.device_groups) !== '')?.device_groups
           );
@@ -1918,6 +2031,9 @@ export const EmployOperate: React.FC = () => {
           const finalTimer = isRecentLocalSave
             ? (cached?.timer !== undefined ? normalizeMeterControlValue(cached.timer) : dbTimer) || null
             : (dbTimer || normalizeMeterControlValue(cached?.timer) || null);
+          const finalAlarm = isRecentLocalSave
+            ? (cached?.alarm !== undefined ? normalizeMeterControlValue(cached.alarm) : dbAlarm) || null
+            : (dbAlarm || normalizeMeterControlValue(cached?.alarm) || null);
           const finalDeviceGroups = isRecentLocalSave
             ? (cached?.device_groups !== undefined ? normalizeMeterControlValue(cached.device_groups) : dbDeviceGroups) || null
             : (dbDeviceGroups || normalizeMeterControlValue(cached?.device_groups) || null);
@@ -1928,12 +2044,13 @@ export const EmployOperate: React.FC = () => {
             ? (cached?.feedback !== undefined ? normalizeMeterControlValue(cached.feedback) : dbFeedback) || null
             : (dbFeedback || normalizeMeterControlValue(cached?.feedback) || null);
 
-          if (!isRecentLocalSave && (dbMeter || dbControl || dbSetup || dbTimer || dbDeviceGroups || dbUnits || dbFeedback)) {
+          if (!isRecentLocalSave && (dbMeter || dbControl || dbSetup || dbTimer || dbAlarm || dbDeviceGroups || dbUnits || dbFeedback)) {
             meterControlCacheRef.current[k] = {
               meter: dbMeter || normalizeMeterControlValue(cached?.meter) || '',
               control: dbControl || normalizeMeterControlValue(cached?.control) || '',
               setup: dbSetup || normalizeMeterControlValue(cached?.setup) || '',
               timer: dbTimer || normalizeMeterControlValue(cached?.timer) || '',
+              alarm: dbAlarm || normalizeMeterControlValue(cached?.alarm) || '',
               device_groups: dbDeviceGroups || normalizeMeterControlValue(cached?.device_groups) || '',
               units: dbUnits || normalizeMeterControlValue(cached?.units) || '',
               feedback: dbFeedback || normalizeMeterControlValue(cached?.feedback) || '',
@@ -1947,6 +2064,7 @@ export const EmployOperate: React.FC = () => {
             control: finalControl || normalizeMeterControlValue(r.control) || null,
             setup: finalSetup || normalizeMeterControlValue(r.setup) || null,
             timer: finalTimer || normalizeMeterControlValue(r.timer) || null,
+            alarm: finalAlarm || normalizeMeterControlValue(r.alarm) || null,
             device_groups: finalDeviceGroups || normalizeMeterControlValue(r.device_groups) || null,
             units: finalUnits || normalizeMeterControlValue(r.units) || null,
             feedback: finalFeedback || normalizeMeterControlValue(r.feedback) || null
@@ -3244,6 +3362,7 @@ export const EmployOperate: React.FC = () => {
                                                                     const rawControlForNote = resolveDeviceControlRaw(dev, histRows);
                                                                     const rawSetupForNote = resolveDeviceSetupRaw(dev, histRows);
                                                                     const rawTimerForNote = resolveDeviceTimerRaw(dev, histRows);
+                                                                    const rawAlarmForNote = resolveDeviceAlarmRaw(dev, histRows);
                                                                     const rawUnitsForNote = resolveDeviceUnitsRaw(dev, histRows);
                                                                     const rawFeedbackForNote = resolveDeviceFeedbackRaw(dev, histRows);
                                                                     const deviceGroupsForNote = parseDeviceGroups(
@@ -3253,6 +3372,7 @@ export const EmployOperate: React.FC = () => {
                                                                     const controlMapForNote = parseMeterControlMap(rawControlForNote);
                                                                     const setupMapForNote = parseMeterControlMap(rawSetupForNote);
                                                                     const timerMapForNote = parseMeterControlMap(rawTimerForNote);
+                                                                    const alarmMapForNote = parseMeterControlMap(rawAlarmForNote);
                                                                     const unitsMapForNote = parseMeterControlMap(rawUnitsForNote);
                                                                     const feedbackMapForNote = parseMeterControlMap(rawFeedbackForNote);
                                                                     const feedbackParentMapForNote: Record<string, string> = {};
@@ -3272,7 +3392,8 @@ export const EmployOperate: React.FC = () => {
                                                                       ...meterMapForNote,
                                                                       ...controlMapForNote,
                                                                       ...setupMapForNote,
-                                                                      ...timerMapForNote
+                                                                      ...timerMapForNote,
+                                                                      ...alarmMapForNote
                                                                     };
                                                                     const displayMCols = mCols;
 
@@ -3285,6 +3406,15 @@ export const EmployOperate: React.FC = () => {
                                                                           bg: '#f0fdfa',
                                                                           color: '#0f766e',
                                                                           border: '#99f6e4'
+                                                                        };
+                                                                      }
+                                                                      if (lk in alarmMapForNote) {
+                                                                        return {
+                                                                          type: 'alarm' as const,
+                                                                          label: 'Cảnh báo',
+                                                                          bg: '#fef2f2',
+                                                                          color: '#dc2626',
+                                                                          border: '#fecaca'
                                                                         };
                                                                       }
                                                                       if (lk in timerMapForNote) {
@@ -3697,7 +3827,13 @@ export const EmployOperate: React.FC = () => {
                                                                                             noteTypeDraftMap[k] ??
                                                                                             typeMeta.type;
                                                                                           const activeStyle =
-                                                                                            selectedType === 'timer'
+                                                                                            selectedType === 'alarm'
+                                                                                              ? {
+                                                                                                  bg: '#fef2f2',
+                                                                                                  color: '#dc2626',
+                                                                                                  border: '#fecaca'
+                                                                                                }
+                                                                                              : selectedType === 'timer'
                                                                                               ? {
                                                                                                   bg: '#faf5ff',
                                                                                                   color: '#7c3aed',
@@ -3745,7 +3881,8 @@ export const EmployOperate: React.FC = () => {
                                                                                                     | 'meter'
                                                                                                     | 'control'
                                                                                                     | 'setup'
-                                                                                                    | 'timer';
+                                                                                                    | 'timer'
+                                                                                                    | 'alarm';
                                                                                                   setNoteTypeDraftMap(
                                                                                                     (prev) => ({
                                                                                                       ...prev,
@@ -3779,6 +3916,9 @@ export const EmployOperate: React.FC = () => {
                                                                                                 </option>
                                                                                                 <option value="timer">
                                                                                                   Hẹn giờ
+                                                                                                </option>
+                                                                                                <option value="alarm">
+                                                                                                  Cảnh báo
                                                                                                 </option>
                                                                                               </select>
                                                                                               <span
@@ -4062,7 +4202,7 @@ export const EmployOperate: React.FC = () => {
                                                                                       const secDraft: Record<string, string> = {};
                                                                                       const secTypes: Record<
                                                                                         string,
-                                                                                        'meter' | 'control' | 'setup' | 'timer'
+                                                                                        'meter' | 'control' | 'setup' | 'timer' | 'alarm'
                                                                                       > = {};
                                                                                       const secUnits: Record<string, string> = {};
                                                                                       sec.entries.forEach((entry) => {
@@ -5197,6 +5337,28 @@ export const EmployOperate: React.FC = () => {
                     <span>Hẹn giờ</span>
                     <span style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>+{nextCol}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAddColumnType('alarm')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: '7px',
+                      border: '1px solid #fecaca',
+                      backgroundColor: '#fef2f2',
+                      color: '#dc2626',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <span>Cảnh báo</span>
+                    <span style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>+{nextCol}</span>
+                  </button>
                 </div>
 
                 {/* BẢNG PHỤ BÊN CẠNH KHI NHẤN ĐO LƯỜNG / CÔNG TẮC / DẢI NHIỆT ĐỘ / HẸN GIỜ */}
@@ -5993,11 +6155,13 @@ export const EmployOperate: React.FC = () => {
                 const cMap = viewingNoteModal.controlMap || {};
                 const sMap = viewingNoteModal.setupMap || {};
                 const tMap = viewingNoteModal.timerMap || {};
+                const aMap = viewingNoteModal.alarmMap || {};
                 const modalCols = viewingNoteModal.mCols && viewingNoteModal.mCols.length > 0
                   ? viewingNoteModal.mCols
                   : Object.keys(modalMap);
                 const getModalType = (k: string) => {
                   const lk = k.toLowerCase();
+                  if (lk in aMap) return 'Cảnh báo';
                   if (lk in tMap) return 'Hẹn giờ';
                   if (lk in sMap) return 'Dải nhiệt độ';
                   if (lk in cMap) return 'Công tắc';
@@ -6079,12 +6243,13 @@ export const EmployOperate: React.FC = () => {
                   const targetId = viewingNoteModal.device_id;
                   const targetNote = viewingNoteModal.note;
                   const tMap = viewingNoteModal.timerMap || {};
+                  const aMap = viewingNoteModal.alarmMap || {};
                   const sMap = viewingNoteModal.setupMap || {};
                   const cMap = viewingNoteModal.controlMap || {};
-                  const initTypes: Record<string, 'meter' | 'control' | 'setup' | 'timer'> = {};
+                  const initTypes: Record<string, 'meter' | 'control' | 'setup' | 'timer' | 'alarm'> = {};
                   (viewingNoteModal.mCols || []).forEach((colKey) => {
                     const lk = colKey.toLowerCase();
-                    initTypes[lk] = lk in tMap ? 'timer' : lk in sMap ? 'setup' : lk in cMap ? 'control' : 'meter';
+                    initTypes[lk] = lk in aMap ? 'alarm' : lk in tMap ? 'timer' : lk in sMap ? 'setup' : lk in cMap ? 'control' : 'meter';
                   });
                   const targetDev = telemetryList.find((item) => item.device_id === targetId);
                   const targetDevKey = targetDev ? targetDev.device_code || String(targetDev.device_id) : '';

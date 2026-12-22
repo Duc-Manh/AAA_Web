@@ -10,6 +10,7 @@ export interface ChannelExportDevice {
   controlMap: Record<string, string>;
   setupMap: Record<string, string>;
   timerMap?: Record<string, string>;
+  alarmMap?: Record<string, string>;
   unitsMap?: Record<string, string>;
   feedbackMap?: Record<string, string>;
   allChannels: string[];
@@ -29,7 +30,7 @@ interface ChannelRowItem {
   device_name: string;
   floor: string;
   channel: string;
-  channelType: 'meter' | 'control' | 'setup' | 'timer' | 'feedback' | 'unassigned';
+  channelType: 'meter' | 'control' | 'setup' | 'timer' | 'alarm' | 'feedback' | 'unassigned';
   channelTypeLabel: string;
   channelName: string;
   unit: string;
@@ -73,6 +74,7 @@ export const ChannelExportModal: React.FC<ChannelExportModalProps> = ({ project,
         ...Object.keys(dev.controlMap).map((c) => c.toLowerCase()),
         ...Object.keys(dev.setupMap).map((c) => c.toLowerCase()),
         ...Object.keys(dev.timerMap || {}).map((c) => c.toLowerCase()),
+        ...Object.keys(dev.alarmMap || {}).map((c) => c.toLowerCase()),
         ...Object.keys(feedbackParentMap)
       ])
     )
@@ -94,6 +96,12 @@ export const ChannelExportModal: React.FC<ChannelExportModalProps> = ({ project,
         channelType = 'feedback';
         channelTypeLabel = 'Phản hồi';
         channelName = parentName ? `Phản hồi: ${parentName} (${parentCh})` : `Phản hồi của ${parentCh}`;
+        mqttTopic = `3ahome/telemetry/${devCode}`;
+        direction = 'Gateway → Server (Publish)';
+      } else if (dev.alarmMap && ch in dev.alarmMap) {
+        channelType = 'alarm';
+        channelTypeLabel = 'Cảnh báo';
+        channelName = dev.alarmMap[ch] || '';
         mqttTopic = `3ahome/telemetry/${devCode}`;
         direction = 'Gateway → Server (Publish)';
       } else if (dev.timerMap && ch in dev.timerMap) {
@@ -283,6 +291,13 @@ export const ChannelExportModal: React.FC<ChannelExportModalProps> = ({ project,
         backgroundColor: '#ecfdf5',
         color: '#047857',
         border: '1px solid #a7f3d0'
+      };
+    }
+    if (type === 'alarm') {
+      return {
+        backgroundColor: '#fef2f2',
+        color: '#dc2626',
+        border: '1px solid #fecaca'
       };
     }
     if (type === 'timer') {
