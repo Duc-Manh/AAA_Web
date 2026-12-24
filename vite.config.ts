@@ -2612,6 +2612,100 @@ function mysqlSimuPlugin(): Plugin {
           return
         }
 
+        // GET /api/app/android-latest & /download/android (tự động lấy bản APK mới nhất khi chạy dev)
+        if ((url.pathname === '/api/app/android-latest' || url.pathname === '/download/android') && req.method === 'GET') {
+          const searchDirs = [
+            path.resolve(process.cwd(), '../AAA_Backend/uploads/app'),
+            path.resolve(process.cwd(), '../AAA_Android'),
+          ]
+          const candidates: {
+            fileName: string
+            fullPath: string
+            sizeBytes: number
+            mtimeMs: number
+            versionTuple: [number, number, number] | null
+            version: string | null
+          }[] = []
+
+          for (const dir of searchDirs) {
+            try {
+              if (!fs.existsSync(dir)) continue
+              for (const name of fs.readdirSync(dir)) {
+                if (!name.toLowerCase().endsWith('.apk')) continue
+                const fullPath = path.join(dir, name)
+                const stat = fs.statSync(fullPath)
+                if (!stat.isFile()) continue
+                const m = name.match(/v?(\d+)\.(\d+)\.(\d+)/i)
+                const versionTuple: [number, number, number] | null = m
+                  ? [Number(m[1]), Number(m[2]), Number(m[3])]
+                  : null
+                candidates.push({
+                  fileName: name,
+                  fullPath,
+                  sizeBytes: stat.size,
+                  mtimeMs: stat.mtimeMs,
+                  versionTuple,
+                  version: versionTuple ? `v${versionTuple.join('.')}` : null,
+                })
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          candidates.sort((a, b) => {
+            if (a.versionTuple && b.versionTuple) {
+              for (let i = 0; i < 3; i += 1) {
+                if (a.versionTuple[i] !== b.versionTuple[i]) return b.versionTuple[i] - a.versionTuple[i]
+              }
+            } else if (a.versionTuple && !b.versionTuple) {
+              return -1
+            } else if (!a.versionTuple && b.versionTuple) {
+              return 1
+            }
+            return b.mtimeMs - a.mtimeMs
+          })
+
+          const latest = candidates[0] || null
+          if (url.pathname === '/api/app/android-latest') {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(
+              JSON.stringify(
+                latest
+                  ? {
+                      available: true,
+                      fileName: latest.fileName,
+                      version: latest.version || 'v1.1.0',
+                      sizeBytes: latest.sizeBytes,
+                      downloadUrl: '/download/android',
+                    }
+                  : {
+                      available: false,
+                      fileName: 'Smart_IOT_3AHOME_v1.1.0.apk',
+                      version: 'v1.1.0',
+                      sizeBytes: 0,
+                      downloadUrl: '/download/android',
+                    }
+              )
+            )
+            return
+          }
+
+          if (!latest) {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ success: false, message: 'Chưa tìm thấy tệp .apk' }))
+            return
+          }
+
+          res.setHeader('Content-Type', 'application/vnd.android.package-archive')
+          res.setHeader('Content-Disposition', `attachment; filename="${latest.fileName}"`)
+          res.setHeader('Content-Length', String(latest.sizeBytes))
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+          fs.createReadStream(latest.fullPath).pipe(res)
+          return
+        }
+
         // DELETE /api/telemetry-data/:deviceId (Xoá hàng tương ứng trong bảng telemetry_data)
         if (url.pathname.match(/^\/api\/telemetry-data\/\d+$/) && req.method === 'DELETE') {
           const deviceId = Number(url.pathname.split('/')[3])

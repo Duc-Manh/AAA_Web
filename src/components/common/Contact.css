@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FLOATING CONTACT BUBBLES (ZALO & PHONE HOTLINE)
+   FLOATING CONTACT BUBBLES (DOWNLOAD APP, ZALO & PHONE HOTLINE)
    Góc phía dưới bên phải màn hình
    ========================================================================== */
 
@@ -20,6 +20,8 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
+  border: none;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -28,6 +30,35 @@
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Bong bóng Tải ứng dụng (xếp ngay trên Zalo) */
+.contact-bubble.download-bubble {
+  background: linear-gradient(135deg, #105ca8 0%, #0b4682 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(16, 92, 168, 0.45), 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.contact-bubble.download-bubble:hover {
+  transform: translateY(-3px) scale(1.1);
+  box-shadow: 0 8px 26px rgba(16, 92, 168, 0.6), 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.contact-bubble.download-bubble::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(16, 92, 168, 0.65);
+  animation: pulse-ring-download 2.4s infinite cubic-bezier(0.215, 0.61, 0.355, 1) 1.2s;
+  pointer-events: none;
+}
+
+.contact-bubble.download-bubble .download-icon-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
 }
 
 /* Bong bóng Zalo */
@@ -76,6 +107,17 @@
   border: 2px solid rgba(34, 197, 94, 0.65);
   animation: pulse-ring-phone 2.4s infinite cubic-bezier(0.215, 0.61, 0.355, 1) 0.6s;
   pointer-events: none;
+}
+
+@keyframes pulse-ring-download {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.9;
+  }
+  60%, 100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
 }
 
 @keyframes pulse-ring-zalo {
@@ -163,6 +205,272 @@
   transform: translateY(-50%) translateX(0);
 }
 
+/* ==========================================================================
+   MODAL QR TẢI ỨNG DỤNG SMART IOT (ANDROID & APP STORE)
+   ========================================================================== */
+
+.app-download-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: app-modal-fade-in 0.2s ease-out;
+}
+
+@keyframes app-modal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.app-download-modal {
+  width: 100%;
+  max-width: 680px;
+  background: #ffffff;
+  border-radius: 18px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+  animation: app-modal-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes app-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.app-download-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+}
+
+.app-download-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.app-download-brand-green {
+  color: #16a34a;
+}
+
+.app-download-brand-blue {
+  color: #105ca8;
+}
+
+.app-download-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.app-download-close {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.app-download-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.app-download-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: 22px 24px 24px;
+}
+
+.app-download-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 16px 16px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.app-download-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+}
+
+.app-download-card-android {
+  border-color: #bbf7d0;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 55%);
+}
+
+.app-download-card-ios {
+  border-color: #bfdbfe;
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 55%);
+}
+
+.app-download-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.app-platform-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-platform-android {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.app-platform-ios {
+  background: #dbeafe;
+  color: #105ca8;
+}
+
+.app-platform-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-platform-name {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.app-version-badge {
+  display: inline-block;
+  width: fit-content;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.app-version-android {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.app-version-ios {
+  background: #dbeafe;
+  color: #105ca8;
+}
+
+.app-qr-frame {
+  width: 196px;
+  height: 196px;
+  padding: 10px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-qr-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.app-qr-placeholder {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.app-file-caption {
+  margin-top: 12px;
+  width: 100%;
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-download-btn {
+  margin-top: 12px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-decoration: none;
+  transition: filter 0.18s ease, transform 0.18s ease;
+}
+
+.app-download-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.app-download-btn-android {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  box-shadow: 0 6px 16px rgba(22, 163, 74, 0.25);
+}
+
+.app-download-btn-ios {
+  background: linear-gradient(135deg, #105ca8 0%, #0b4682 100%);
+  box-shadow: 0 6px 16px rgba(16, 92, 168, 0.25);
+}
+
 /* Mobile responsive */
 @media (max-width: 640px) {
   .floating-contact-container {
@@ -178,5 +486,22 @@
 
   .contact-tooltip {
     display: none; /* Ẩn tooltip trên màn hình cảm ứng để tránh che khuất nội dung */
+  }
+
+  .app-download-header {
+    padding: 16px 16px 12px;
+  }
+
+  .app-download-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 16px;
+    max-height: calc(100vh - 130px);
+    overflow-y: auto;
+  }
+
+  .app-qr-frame {
+    width: 172px;
+    height: 172px;
   }
 }
