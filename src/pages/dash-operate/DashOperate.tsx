@@ -4,18 +4,18 @@ import { DashAside } from '../../components/common/DashAside';
 import { DashHeader } from '../../components/common/DashHeader';
 import { DashPopup } from '../../components/common/DashPopup';
 import {
-  RefreshCw,
-  Cpu,
-  Search,
-  Building2,
-  CheckCircle2,
-  Server,
-  ChevronDown,
-  ChevronRight,
-  BarChart3,
-  Trash2,
-  X
+  RefreshCw, Cpu, Search, Building2, CheckCircle2,
+  Server, ChevronDown, ChevronRight, BarChart3, Trash2, X
 } from 'lucide-react';
+import {
+  getDeviceIconsByCategory,
+  getDeviceIconById,
+  type DeviceIconCategory
+} from '../../constants/deviceIcons';
+// icon catalog imports aligned to preserve line count
+//
+//
+//
 import { ProjectTelemetryChartModal } from './widget/ProjectTelemetryChartModal';
 import { ChannelExportModal, type ChannelExportProject } from './widget/OperateList';
 
@@ -49,7 +49,7 @@ export interface TelemetryDeviceRow {
   timer?: string | null;
   device_groups?: string | null;
   units?: string | null;
-  feedback?: string | null; alarm?: string | null;
+  feedback?: string | null; alarm?: string | null; icon?: string | null;
   recorded_at: string;
 }
 
@@ -450,8 +450,14 @@ export const DashOperate: React.FC = () => {
   const [savingGroup, setSavingGroup] = useState(false);
   // Nhóm đang chọn trong khung Chọn loại cột thêm (+ Thêm thiết bị)
   const [selectedAddGroupId, setSelectedAddGroupId] = useState<string>('');
-  // Bảng chọn đơn vị / chế độ phản hồi hiển thị bên cạnh khung Thêm thiết bị khi nhấn Đo lường / Công tắc / Dải nhiệt độ
+  // Bảng chọn đơn vị / chế độ phản hồi hiển thị bên cạnh khung Thêm thiết bị khi nhấn Đo lường / Công tắc / Dải nhiệt độ / Hẹn giờ
   const [addColUnitPicker, setAddColUnitPicker] = useState<'meter' | 'control' | 'setup' | 'timer' | null>(null);
+  // Bảng chọn Icon hiển thị sau khi chọn đơn vị / chế độ phản hồi (hoặc trực tiếp khi nhấn Cảnh báo)
+  const [addColIconPicker, setAddColIconPicker] = useState<{
+    colType: DeviceIconCategory;
+    selectedUnit?: string;
+    withFeedback?: boolean;
+  } | null>(null);
   // Trạng thái hiển thị khung chọn Đo lường / Điều khiển khi nhấn + Thêm thiết bị
   const [addColMenu, setAddColMenu] = useState<{
     projectName: string;
@@ -483,6 +489,7 @@ export const DashOperate: React.FC = () => {
   const [noteDraftMap, setNoteDraftMap] = useState<Record<string, string>>({});
   const [noteTypeDraftMap, setNoteTypeDraftMap] = useState<Record<string, 'meter' | 'control' | 'setup' | 'timer' | 'alarm'>>({});
   const [noteUnitDraftMap, setNoteUnitDraftMap] = useState<Record<string, string>>({});
+  const [noteIconDraftMap, setNoteIconDraftMap] = useState<Record<string, string>>({});
   const [noteGroupNameDraft, setNoteGroupNameDraft] = useState<string>('');
   const [confirmActionModal, setConfirmActionModal] = useState<{
     message: string;
@@ -551,14 +558,14 @@ export const DashOperate: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const pollTimerRef = useRef<any>(null);
   const meterControlCacheRef = useRef<
-    Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }>
+    Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; icon?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }>
   >((() => {
     try {
       const saved = localStorage.getItem('aaa_telemetry_meter_control_cache');
       if (!saved) return {};
       const parsed = JSON.parse(saved);
       if (!parsed || typeof parsed !== 'object') return {};
-      const cleaned: Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }> = {};
+      const cleaned: Record<string, { meter?: string; control?: string; setup?: string; timer?: string; alarm?: string; icon?: string; device_groups?: string; units?: string; feedback?: string; updatedAt?: number }> = {};
       Object.entries(parsed).forEach(([k, v]: [string, any]) => {
         if (v && typeof v === 'object') {
           cleaned[k] = {
@@ -567,6 +574,7 @@ export const DashOperate: React.FC = () => {
             setup: normalizeMeterControlValue(v.setup),
             timer: normalizeMeterControlValue(v.timer),
             alarm: normalizeMeterControlValue(v.alarm),
+            icon: normalizeMeterControlValue(v.icon),
             device_groups: normalizeMeterControlValue(v.device_groups),
             units: normalizeMeterControlValue(v.units),
             feedback: normalizeMeterControlValue(v.feedback),
@@ -589,12 +597,14 @@ export const DashOperate: React.FC = () => {
     deviceGroupsStr?: string,
     unitsStr?: string,
     feedbackStr?: string,
-    alarmStr?: string
+    alarmStr?: string,
+    iconStr?: string
   ) => {
     const prevGroups = meterControlCacheRef.current[devKey]?.device_groups || '';
     const prevUnits = meterControlCacheRef.current[devKey]?.units || '';
     const prevFeedback = meterControlCacheRef.current[devKey]?.feedback || '';
     const prevAlarm = meterControlCacheRef.current[devKey]?.alarm || '';
+    const prevIcon = meterControlCacheRef.current[devKey]?.icon || '';
     meterControlCacheRef.current = {
       ...meterControlCacheRef.current,
       [devKey]: {
@@ -606,6 +616,10 @@ export const DashOperate: React.FC = () => {
           alarmStr !== undefined
             ? normalizeMeterControlValue(alarmStr)
             : prevAlarm,
+        icon:
+          iconStr !== undefined
+            ? normalizeMeterControlValue(iconStr)
+            : prevIcon,
         device_groups:
           deviceGroupsStr !== undefined
             ? normalizeMeterControlValue(deviceGroupsStr)
@@ -869,6 +883,37 @@ export const DashOperate: React.FC = () => {
     return normalizeMeterControlValue(cached?.feedback) || '';
   };
 
+  const resolveDeviceIconRaw = (dev: TelemetryDeviceRow, rows: TelemetryDeviceRow[]): string => {
+    const dKey = dev.device_code || String(dev.device_id);
+    const cached = meterControlCacheRef.current[dKey];
+    const isRecentLocalSave = Boolean(cached?.updatedAt && Date.now() - cached.updatedAt < 10000);
+    if (isRecentLocalSave && cached && cached.icon !== undefined) {
+      return normalizeMeterControlValue(cached.icon);
+    }
+    const mergedMap: Record<string, string> = {};
+    const collect = (val: any) => {
+      const parsed = parseMeterControlMap(val);
+      Object.entries(parsed).forEach(([k, v]) => {
+        if (!(k in mergedMap) || (mergedMap[k] === '' && v !== '')) {
+          mergedMap[k] = v;
+        }
+      });
+    };
+    collect(dev?.icon);
+    if (Array.isArray(rows)) {
+      rows.forEach((r) => collect(r?.icon));
+    }
+    if (Object.keys(mergedMap).length > 0) {
+      return serializeMeterControlMap(mergedMap);
+    }
+    return (
+      normalizeMeterControlValue(dev?.icon) ||
+      normalizeMeterControlValue(rows?.find((r) => normalizeMeterControlValue(r?.icon) !== '')?.icon) ||
+      normalizeMeterControlValue(cached?.icon) ||
+      ''
+    );
+  };
+
   // Chiều cao tối đa cho khung sửa ghi chú (chế độ xem chỉ hiển thị 1 hàng kèm dropdown)
   const NOTE_EDIT_ROW_H = 24;
   const NOTE_EDIT_GAP = 4;
@@ -945,6 +990,7 @@ export const DashOperate: React.FC = () => {
       setup?: string;
       timer?: string;
       alarm?: string;
+      icon?: string;
       device_groups?: string;
       units?: string;
       feedback?: string;
@@ -1099,12 +1145,14 @@ export const DashOperate: React.FC = () => {
   const handleSelectAddColumnType = async (
     colType: 'meter' | 'control' | 'setup' | 'timer' | 'alarm',
     selectedUnit?: string,
-    withFeedback = false
+    withFeedback = false,
+    selectedIcon?: string
   ) => {
     if (!addColMenu) return;
     const { groupDevKeys, devices, currentCols } = addColMenu;
     const chosenGroupId = selectedAddGroupId;
     const trimmedUnit = String(selectedUnit || '').trim();
+    const trimmedIcon = String(selectedIcon || '').trim();
     const shouldCreateFeedback = (colType === 'control' || colType === 'timer') && withFeedback;
     let maxNum = 0;
     currentCols.forEach((c) => {
@@ -1116,6 +1164,7 @@ export const DashOperate: React.FC = () => {
     const addedCols = feedbackCol ? [nextCol, feedbackCol] : [nextCol];
     setAddColMenu(null);
     setAddColUnitPicker(null);
+    setAddColIconPicker(null);
 
     setRemovedMColsMap((prev) => {
       const next = { ...prev };
@@ -1153,6 +1202,7 @@ export const DashOperate: React.FC = () => {
       const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
       const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
       const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
+      const existingIconRaw = resolveDeviceIconRaw(dev, devRows);
       const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
       const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
       const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1162,6 +1212,7 @@ export const DashOperate: React.FC = () => {
       const setupMap = parseMeterControlMap(existingSetupRaw);
       const timerMap = parseMeterControlMap(existingTimerRaw);
       const alarmMap = parseMeterControlMap(existingAlarmRaw);
+      const iconMap = parseMeterControlMap(existingIconRaw);
       const unitsMap = parseMeterControlMap(existingUnitsRaw);
       const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
 
@@ -1234,12 +1285,18 @@ export const DashOperate: React.FC = () => {
       if (trimmedUnit) {
         unitsMap[nextCol] = trimmedUnit;
       }
+      if (trimmedIcon) {
+        iconMap[nextCol] = trimmedIcon;
+      }
 
       const newMeterStr = serializeMeterControlMap(meterMap);
       const newControlStr = serializeMeterControlMap(controlMap);
       const newSetupStr = serializeMeterControlMap(setupMap);
       const newTimerStr = serializeMeterControlMap(timerMap);
       const newAlarmStr = serializeMeterControlMap(alarmMap);
+      const newIconStr = serializeMeterControlMap(
+        Object.fromEntries(Object.entries(iconMap).filter(([, v]) => String(v || '').trim() !== ''))
+      );
       const newGroupsStr = serializeDeviceGroups(updatedGroups);
       const newUnitsStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1256,7 +1313,8 @@ export const DashOperate: React.FC = () => {
         newGroupsStr,
         newUnitsStr,
         newFeedbackStr,
-        newAlarmStr
+        newAlarmStr,
+        newIconStr
       );
 
       setTelemetryList((prev) =>
@@ -1269,6 +1327,7 @@ export const DashOperate: React.FC = () => {
               setup: newSetupStr,
               timer: newTimerStr,
               alarm: newAlarmStr,
+              icon: newIconStr || null,
               device_groups: newGroupsStr || null,
               units: newUnitsStr || null,
               feedback: newFeedbackStr || null
@@ -1287,6 +1346,7 @@ export const DashOperate: React.FC = () => {
             setup: newSetupStr,
             timer: newTimerStr,
             alarm: newAlarmStr,
+            icon: newIconStr || null,
             device_groups: newGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1300,6 +1360,7 @@ export const DashOperate: React.FC = () => {
         setup: newSetupStr,
         timer: newTimerStr,
         alarm: newAlarmStr,
+        icon: newIconStr,
         device_groups: newGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr
@@ -1399,6 +1460,7 @@ export const DashOperate: React.FC = () => {
       const setupMap = parseMeterControlMap(resolveDeviceSetupRaw(dev, devRows));
       const timerMap = parseMeterControlMap(resolveDeviceTimerRaw(dev, devRows));
       const alarmMap = parseMeterControlMap(resolveDeviceAlarmRaw(dev, devRows));
+      const iconMap = parseMeterControlMap(resolveDeviceIconRaw(dev, devRows));
       const unitsMap = parseMeterControlMap(resolveDeviceUnitsRaw(dev, devRows));
       const feedbackMap = parseMeterControlMap(resolveDeviceFeedbackRaw(dev, devRows));
 
@@ -1415,6 +1477,7 @@ export const DashOperate: React.FC = () => {
         delete setupMap[ch];
         delete timerMap[ch];
         delete alarmMap[ch];
+        delete iconMap[ch];
         delete unitsMap[ch];
         delete feedbackMap[ch];
       });
@@ -1429,13 +1492,16 @@ export const DashOperate: React.FC = () => {
       const newSetupStr = serializeMeterControlMap(setupMap);
       const newTimerStr = serializeMeterControlMap(timerMap);
       const newAlarmStr = serializeMeterControlMap(alarmMap);
+      const newIconStr = serializeMeterControlMap(
+        Object.fromEntries(Object.entries(iconMap).filter(([, v]) => String(v || '').trim() !== ''))
+      );
       const newUnitsStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
       );
       const newFeedbackStr = serializeMeterControlMap(
         Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
       );
-      saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, nextGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
+      saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, nextGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr, newIconStr);
 
       setTelemetryList((prev) =>
         prev.map((item) =>
@@ -1448,6 +1514,7 @@ export const DashOperate: React.FC = () => {
               setup: newSetupStr,
               timer: newTimerStr,
               alarm: newAlarmStr,
+              icon: newIconStr || null,
               device_groups: nextGroupsStr || null,
               units: newUnitsStr || null,
               feedback: newFeedbackStr || null
@@ -1467,6 +1534,7 @@ export const DashOperate: React.FC = () => {
             setup: newSetupStr,
             timer: newTimerStr,
             alarm: newAlarmStr,
+            icon: newIconStr || null,
             device_groups: nextGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1480,6 +1548,7 @@ export const DashOperate: React.FC = () => {
         setup: newSetupStr,
         timer: newTimerStr,
         alarm: newAlarmStr,
+        icon: newIconStr,
         device_groups: nextGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr,
@@ -1557,6 +1626,7 @@ export const DashOperate: React.FC = () => {
         const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
         const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
         const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
+        const existingIconRaw = resolveDeviceIconRaw(dev, devRows);
         const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
         const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
         const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1566,6 +1636,7 @@ export const DashOperate: React.FC = () => {
         const setupMap = parseMeterControlMap(existingSetupRaw);
         const timerMap = parseMeterControlMap(existingTimerRaw);
         const alarmMap = parseMeterControlMap(existingAlarmRaw);
+        const iconMap = parseMeterControlMap(existingIconRaw);
         const unitsMap = parseMeterControlMap(existingUnitsRaw);
         const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
         toRemoveSet.forEach((remKey) => {
@@ -1574,6 +1645,7 @@ export const DashOperate: React.FC = () => {
           delete setupMap[remKey];
           delete timerMap[remKey];
           delete alarmMap[remKey];
+          delete iconMap[remKey];
           delete unitsMap[remKey];
           delete feedbackMap[remKey];
         });
@@ -1592,6 +1664,9 @@ export const DashOperate: React.FC = () => {
         const newSetupStr = serializeMeterControlMap(setupMap);
         const newTimerStr = serializeMeterControlMap(timerMap);
         const newAlarmStr = serializeMeterControlMap(alarmMap);
+        const newIconStr = serializeMeterControlMap(
+          Object.fromEntries(Object.entries(iconMap).filter(([, v]) => String(v || '').trim() !== ''))
+        );
         const newGroupsStr = serializeDeviceGroups(updatedGroups);
         const newUnitsStr = serializeMeterControlMap(
           Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1599,7 +1674,7 @@ export const DashOperate: React.FC = () => {
         const newFeedbackStr = serializeMeterControlMap(
           Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
         );
-        saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
+        saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr, newIconStr);
 
         setTelemetryList((prev) =>
           prev.map((item) =>
@@ -1611,6 +1686,7 @@ export const DashOperate: React.FC = () => {
                 setup: newSetupStr,
                 timer: newTimerStr,
                 alarm: newAlarmStr,
+                icon: newIconStr || null,
                 device_groups: newGroupsStr || null,
                 units: newUnitsStr || null,
                 feedback: newFeedbackStr || null
@@ -1629,6 +1705,7 @@ export const DashOperate: React.FC = () => {
               setup: newSetupStr,
               timer: newTimerStr,
               alarm: newAlarmStr,
+              icon: newIconStr || null,
               device_groups: newGroupsStr || null,
               units: newUnitsStr || null,
               feedback: newFeedbackStr || null
@@ -1642,6 +1719,7 @@ export const DashOperate: React.FC = () => {
           setup: newSetupStr,
           timer: newTimerStr,
           alarm: newAlarmStr,
+          icon: newIconStr,
           device_groups: newGroupsStr,
           units: newUnitsStr,
           feedback: newFeedbackStr,
@@ -1666,6 +1744,7 @@ export const DashOperate: React.FC = () => {
     const existingSetupRaw = resolveDeviceSetupRaw(dev, devRows);
     const existingTimerRaw = resolveDeviceTimerRaw(dev, devRows);
     const existingAlarmRaw = resolveDeviceAlarmRaw(dev, devRows);
+    const existingIconRaw = resolveDeviceIconRaw(dev, devRows);
     const existingGroups = parseDeviceGroups(resolveDeviceGroupsRaw(dev, devRows));
     const existingUnitsRaw = resolveDeviceUnitsRaw(dev, devRows);
     const existingFeedbackRaw = resolveDeviceFeedbackRaw(dev, devRows);
@@ -1675,6 +1754,7 @@ export const DashOperate: React.FC = () => {
     const setupMap = parseMeterControlMap(existingSetupRaw);
     const timerMap = parseMeterControlMap(existingTimerRaw);
     const alarmMap = parseMeterControlMap(existingAlarmRaw);
+    const iconMap = parseMeterControlMap(existingIconRaw);
     const unitsMap = parseMeterControlMap(existingUnitsRaw);
     const feedbackMap = parseMeterControlMap(existingFeedbackRaw);
     const feedbackChannelSet = new Set(
@@ -1687,7 +1767,8 @@ export const DashOperate: React.FC = () => {
       new Set([
         ...mCols.map((c) => c.toLowerCase()),
         ...Object.keys(noteDraftMap).map((c) => c.toLowerCase()),
-        ...Object.keys(noteUnitDraftMap).map((c) => c.toLowerCase())
+        ...Object.keys(noteUnitDraftMap).map((c) => c.toLowerCase()),
+        ...Object.keys(noteIconDraftMap).map((c) => c.toLowerCase())
       ])
     );
 
@@ -1737,6 +1818,18 @@ export const DashOperate: React.FC = () => {
           delete unitsMap[k];
         }
       }
+
+      if (
+        Object.prototype.hasOwnProperty.call(noteIconDraftMap, k) ||
+        Object.prototype.hasOwnProperty.call(noteIconDraftMap, k.toUpperCase())
+      ) {
+        const nextIcon = String(noteIconDraftMap[k] ?? noteIconDraftMap[k.toUpperCase()] ?? '').trim();
+        if (nextIcon) {
+          iconMap[k] = nextIcon;
+        } else {
+          delete iconMap[k];
+        }
+      }
     });
 
     const trimmedNewGroupName = editingGroupRename?.newName?.trim() || '';
@@ -1757,6 +1850,9 @@ export const DashOperate: React.FC = () => {
     const newSetupStr = serializeMeterControlMap(setupMap);
     const newTimerStr = serializeMeterControlMap(timerMap);
     const newAlarmStr = serializeMeterControlMap(alarmMap);
+    const newIconStr = serializeMeterControlMap(
+      Object.fromEntries(Object.entries(iconMap).filter(([, v]) => String(v || '').trim() !== ''))
+    );
     const newGroupsStr = serializeDeviceGroups(updatedGroups);
     const newUnitsStr = serializeMeterControlMap(
       Object.fromEntries(Object.entries(unitsMap).filter(([, v]) => String(v || '').trim() !== ''))
@@ -1764,7 +1860,7 @@ export const DashOperate: React.FC = () => {
     const newFeedbackStr = serializeMeterControlMap(
       Object.fromEntries(Object.entries(feedbackMap).filter(([, v]) => /^m\d+$/i.test(String(v || '').trim())))
     );
-    saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr);
+    saveMeterControlCache(dKey, newMeterStr, newControlStr, newSetupStr, newTimerStr, newGroupsStr, newUnitsStr, newFeedbackStr, newAlarmStr, newIconStr);
 
     setSavingNoteDevId(devId);
     try {
@@ -1774,6 +1870,7 @@ export const DashOperate: React.FC = () => {
         setup: newSetupStr,
         timer: newTimerStr,
         alarm: newAlarmStr,
+        icon: newIconStr,
         device_groups: newGroupsStr,
         units: newUnitsStr,
         feedback: newFeedbackStr
@@ -1789,6 +1886,7 @@ export const DashOperate: React.FC = () => {
               setup: newSetupStr,
               timer: newTimerStr,
               alarm: newAlarmStr,
+              icon: newIconStr || null,
               device_groups: newGroupsStr || null,
               units: newUnitsStr || null,
               feedback: newFeedbackStr || null
@@ -1807,6 +1905,7 @@ export const DashOperate: React.FC = () => {
             setup: newSetupStr,
             timer: newTimerStr,
             alarm: newAlarmStr,
+            icon: newIconStr || null,
             device_groups: newGroupsStr || null,
             units: newUnitsStr || null,
             feedback: newFeedbackStr || null
@@ -1817,6 +1916,7 @@ export const DashOperate: React.FC = () => {
       setNoteDraftMap({});
       setNoteTypeDraftMap({});
       setNoteUnitDraftMap({});
+      setNoteIconDraftMap({});
       setNoteGroupNameDraft('');
     } finally {
       setSavingNoteDevId(null);
@@ -1951,6 +2051,7 @@ export const DashOperate: React.FC = () => {
           const dbSetupMap: Record<string, string> = {};
           const dbTimerMap: Record<string, string> = {};
           const dbAlarmMap: Record<string, string> = {};
+          const dbIconMap: Record<string, string> = {};
           const dbUnitsMap: Record<string, string> = {};
           const dbFeedbackMap: Record<string, string> = {};
           sorted.forEach((r) => {
@@ -1977,6 +2078,11 @@ export const DashOperate: React.FC = () => {
             Object.entries(parseMeterControlMap(r.alarm)).forEach(([ak, av]) => {
               if (!(ak in dbAlarmMap) || (dbAlarmMap[ak] === '' && av !== '')) {
                 dbAlarmMap[ak] = av;
+              }
+            });
+            Object.entries(parseMeterControlMap(r.icon)).forEach(([ik, iv]) => {
+              if (!(ik in dbIconMap) || (dbIconMap[ik] === '' && iv !== '')) {
+                dbIconMap[ik] = iv;
               }
             });
             Object.entries(parseMeterControlMap(r.units)).forEach(([uk, uv]) => {
@@ -2010,6 +2116,10 @@ export const DashOperate: React.FC = () => {
             Object.keys(dbAlarmMap).length > 0
               ? serializeMeterControlMap(dbAlarmMap)
               : normalizeMeterControlValue(sorted.find((r) => normalizeMeterControlValue(r.alarm) !== '')?.alarm);
+          const dbIcon =
+            Object.keys(dbIconMap).length > 0
+              ? serializeMeterControlMap(dbIconMap)
+              : normalizeMeterControlValue(sorted.find((r) => normalizeMeterControlValue(r.icon) !== '')?.icon);
           const dbDeviceGroups = normalizeMeterControlValue(
             sorted.find((r) => normalizeMeterControlValue(r.device_groups) !== '')?.device_groups
           );
@@ -2040,6 +2150,9 @@ export const DashOperate: React.FC = () => {
           const finalAlarm = isRecentLocalSave
             ? (cached?.alarm !== undefined ? normalizeMeterControlValue(cached.alarm) : dbAlarm) || null
             : (dbAlarm || normalizeMeterControlValue(cached?.alarm) || null);
+          const finalIcon = isRecentLocalSave
+            ? (cached?.icon !== undefined ? normalizeMeterControlValue(cached.icon) : dbIcon) || null
+            : (dbIcon || normalizeMeterControlValue(cached?.icon) || null);
           const finalDeviceGroups = isRecentLocalSave
             ? (cached?.device_groups !== undefined ? normalizeMeterControlValue(cached.device_groups) : dbDeviceGroups) || null
             : (dbDeviceGroups || normalizeMeterControlValue(cached?.device_groups) || null);
@@ -2050,13 +2163,14 @@ export const DashOperate: React.FC = () => {
             ? (cached?.feedback !== undefined ? normalizeMeterControlValue(cached.feedback) : dbFeedback) || null
             : (dbFeedback || normalizeMeterControlValue(cached?.feedback) || null);
 
-          if (!isRecentLocalSave && (dbMeter || dbControl || dbSetup || dbTimer || dbAlarm || dbDeviceGroups || dbUnits || dbFeedback)) {
+          if (!isRecentLocalSave && (dbMeter || dbControl || dbSetup || dbTimer || dbAlarm || dbIcon || dbDeviceGroups || dbUnits || dbFeedback)) {
             meterControlCacheRef.current[k] = {
               meter: dbMeter || normalizeMeterControlValue(cached?.meter) || '',
               control: dbControl || normalizeMeterControlValue(cached?.control) || '',
               setup: dbSetup || normalizeMeterControlValue(cached?.setup) || '',
               timer: dbTimer || normalizeMeterControlValue(cached?.timer) || '',
               alarm: dbAlarm || normalizeMeterControlValue(cached?.alarm) || '',
+              icon: dbIcon || normalizeMeterControlValue(cached?.icon) || '',
               device_groups: dbDeviceGroups || normalizeMeterControlValue(cached?.device_groups) || '',
               units: dbUnits || normalizeMeterControlValue(cached?.units) || '',
               feedback: dbFeedback || normalizeMeterControlValue(cached?.feedback) || '',
@@ -2071,6 +2185,7 @@ export const DashOperate: React.FC = () => {
             setup: finalSetup || normalizeMeterControlValue(r.setup) || null,
             timer: finalTimer || normalizeMeterControlValue(r.timer) || null,
             alarm: finalAlarm || normalizeMeterControlValue(r.alarm) || null,
+            icon: finalIcon || normalizeMeterControlValue(r.icon) || null,
             device_groups: finalDeviceGroups || normalizeMeterControlValue(r.device_groups) || null,
             units: finalUnits || normalizeMeterControlValue(r.units) || null,
             feedback: finalFeedback || normalizeMeterControlValue(r.feedback) || null
@@ -3003,12 +3118,25 @@ export const DashOperate: React.FC = () => {
 
                                         const channelLabelMap: Record<string, string> = {};
                                         const channelUnitMap: Record<string, string> = {};
+                                        const channelIconMap: Record<string, string> = {};
+                                        const channelColorMap: Record<string, string> = {};
                                         if (primaryDev) {
+                                          const mMap = parseMeterControlMap(resolveDeviceMeterRaw(primaryDev, allGroupRows));
+                                          const cMap = parseMeterControlMap(resolveDeviceControlRaw(primaryDev, allGroupRows));
+                                          const sMap = parseMeterControlMap(resolveDeviceSetupRaw(primaryDev, allGroupRows));
+                                          const tMap = parseMeterControlMap(resolveDeviceTimerRaw(primaryDev, allGroupRows));
+                                          const aMap = parseMeterControlMap(resolveDeviceAlarmRaw(primaryDev, allGroupRows));
+                                          Object.keys(mMap).forEach((k) => { channelColorMap[k.toLowerCase()] = '#1D58BB'; });
+                                          Object.keys(cMap).forEach((k) => { channelColorMap[k.toLowerCase()] = '#d97706'; });
+                                          Object.keys(sMap).forEach((k) => { channelColorMap[k.toLowerCase()] = '#059669'; });
+                                          Object.keys(tMap).forEach((k) => { channelColorMap[k.toLowerCase()] = '#7c3aed'; });
+                                          Object.keys(aMap).forEach((k) => { channelColorMap[k.toLowerCase()] = '#dc2626'; });
                                           const mergedLabels = {
-                                            ...parseMeterControlMap(resolveDeviceMeterRaw(primaryDev, allGroupRows)),
-                                            ...parseMeterControlMap(resolveDeviceControlRaw(primaryDev, allGroupRows)),
-                                            ...parseMeterControlMap(resolveDeviceSetupRaw(primaryDev, allGroupRows)),
-                                            ...parseMeterControlMap(resolveDeviceTimerRaw(primaryDev, allGroupRows))
+                                            ...mMap,
+                                            ...cMap,
+                                            ...sMap,
+                                            ...tMap,
+                                            ...aMap
                                           };
                                           Object.entries(mergedLabels).forEach(([k, v]) => {
                                             if (v && String(v).trim() !== '') {
@@ -3021,6 +3149,14 @@ export const DashOperate: React.FC = () => {
                                           Object.entries(parsedUnits).forEach(([k, v]) => {
                                             if (v && String(v).trim() !== '') {
                                               channelUnitMap[k.toLowerCase()] = String(v).trim();
+                                            }
+                                          });
+                                          const parsedIcons = parseMeterControlMap(
+                                            resolveDeviceIconRaw(primaryDev, allGroupRows)
+                                          );
+                                          Object.entries(parsedIcons).forEach(([k, v]) => {
+                                            if (v && String(v).trim() !== '') {
+                                              channelIconMap[k.toLowerCase()] = String(v).trim();
                                             }
                                           });
                                           const parsedFeedback = parseMeterControlMap(
@@ -3375,6 +3511,7 @@ export const DashOperate: React.FC = () => {
                                                                 const rawSetupForNote = resolveDeviceSetupRaw(dev, histRows);
                                                                 const rawTimerForNote = resolveDeviceTimerRaw(dev, histRows);
                                                                 const rawAlarmForNote = resolveDeviceAlarmRaw(dev, histRows);
+                                                                const rawIconForNote = resolveDeviceIconRaw(dev, histRows);
                                                                 const rawUnitsForNote = resolveDeviceUnitsRaw(dev, histRows);
                                                                 const rawFeedbackForNote = resolveDeviceFeedbackRaw(dev, histRows);
                                                                 const deviceGroupsForNote = parseDeviceGroups(
@@ -3385,6 +3522,7 @@ export const DashOperate: React.FC = () => {
                                                                 const setupMapForNote = parseMeterControlMap(rawSetupForNote);
                                                                 const timerMapForNote = parseMeterControlMap(rawTimerForNote);
                                                                 const alarmMapForNote = parseMeterControlMap(rawAlarmForNote);
+                                                                const iconMapForNote = parseMeterControlMap(rawIconForNote);
                                                                 const unitsMapForNote = parseMeterControlMap(rawUnitsForNote);
                                                                 const feedbackMapForNote = parseMeterControlMap(rawFeedbackForNote);
                                                                 const feedbackParentMapForNote: Record<string, string> = {};
@@ -3491,6 +3629,10 @@ export const DashOperate: React.FC = () => {
                                                                     unit:
                                                                       unitsMapForNote[lk] ||
                                                                       unitsMapForNote[mKey] ||
+                                                                      '',
+                                                                    iconId:
+                                                                      iconMapForNote[lk] ||
+                                                                      iconMapForNote[mKey] ||
                                                                       ''
                                                                   };
                                                                 });
@@ -3602,6 +3744,7 @@ export const DashOperate: React.FC = () => {
                                                                                     setNoteDraftMap({});
                                                                                     setNoteTypeDraftMap({});
                                                                                     setNoteUnitDraftMap({});
+                                                                                    setNoteIconDraftMap({});
                                                                                     setNoteGroupNameDraft('');
                                                                                     setExpandedNoteGroups((prev) => ({
                                                                                       ...prev,
@@ -3976,6 +4119,42 @@ export const DashOperate: React.FC = () => {
                                                                                               outline: 'none'
                                                                                             }}
                                                                                           />
+                                                                                          <select
+                                                                                            value={
+                                                                                              noteIconDraftMap[k] ??
+                                                                                              noteIconDraftMap[entry.mKey] ??
+                                                                                              ''
+                                                                                            }
+                                                                                            onChange={(e) => {
+                                                                                              const iVal = e.target.value;
+                                                                                              setNoteIconDraftMap((prev) => ({
+                                                                                                ...prev,
+                                                                                                [k]: iVal
+                                                                                              }));
+                                                                                            }}
+                                                                                            title="Chọn biểu tượng hiển thị"
+                                                                                            style={{
+                                                                                              width: '80px',
+                                                                                              flexShrink: 0,
+                                                                                              padding: '2px 3px',
+                                                                                              borderRadius: '4px',
+                                                                                              border:
+                                                                                                '1px solid #cbd5e1',
+                                                                                              backgroundColor: '#f8fafc',
+                                                                                              color: '#0f172a',
+                                                                                              fontSize: '0.67rem',
+                                                                                              fontWeight: 600,
+                                                                                              outline: 'none',
+                                                                                              cursor: 'pointer'
+                                                                                            }}
+                                                                                          >
+                                                                                            <option value="">Icon...</option>
+                                                                                            {getDeviceIconsByCategory(selectedType).map((ic) => (
+                                                                                              <option key={ic.id} value={ic.id}>
+                                                                                                {ic.label}
+                                                                                              </option>
+                                                                                            ))}
+                                                                                          </select>
                                                                                           <input
                                                                                             type="text"
                                                                                             value={
@@ -4011,7 +4190,10 @@ export const DashOperate: React.FC = () => {
                                                                                       );
                                                                                     })
                                                                                   ) : (
-                                                                                    sec.entries.map((entry) => (
+                                                                                    sec.entries.map((entry) => {
+                                                                                      const iconDef = getDeviceIconById(entry.iconId);
+                                                                                      const IconComp = iconDef?.Icon;
+                                                                                      return (
                                                                                       <div
                                                                                         key={entry.mKey}
                                                                                         style={{
@@ -4044,6 +4226,25 @@ export const DashOperate: React.FC = () => {
                                                                                         >
                                                                                           {entry.typeLabel}
                                                                                         </span>
+                                                                                        {IconComp && (
+                                                                                          <span
+                                                                                            title={`Biểu tượng: ${iconDef?.label}`}
+                                                                                            style={{
+                                                                                              display: 'inline-flex',
+                                                                                              alignItems: 'center',
+                                                                                              justifyContent: 'center',
+                                                                                              width: '20px',
+                                                                                              height: '20px',
+                                                                                              borderRadius: '5px',
+                                                                                              backgroundColor: entry.bg,
+                                                                                              border: `1px solid ${entry.border}`,
+                                                                                              color: entry.color,
+                                                                                              flexShrink: 0
+                                                                                            }}
+                                                                                          >
+                                                                                            <IconComp size={12} />
+                                                                                          </span>
+                                                                                        )}
                                                                                         <span
                                                                                           style={{
                                                                                             fontFamily: 'monospace',
@@ -4101,7 +4302,8 @@ export const DashOperate: React.FC = () => {
                                                                                           </span>
                                                                                         )}
                                                                                       </div>
-                                                                                    ))
+                                                                                      );
+                                                                                    })
                                                                                   )}
                                                                                 </div>
                                                                               )}
@@ -4187,6 +4389,7 @@ export const DashOperate: React.FC = () => {
                                                                                     setNoteDraftMap({});
                                                                                     setNoteTypeDraftMap({});
                                                                                     setNoteUnitDraftMap({});
+                                                                                    setNoteIconDraftMap({});
                                                                                     setNoteGroupNameDraft('');
                                                                                   }}
                                                                                   style={{
@@ -4223,6 +4426,7 @@ export const DashOperate: React.FC = () => {
                                                                                     'meter' | 'control' | 'setup' | 'timer' | 'alarm'
                                                                                   > = {};
                                                                                   const secUnits: Record<string, string> = {};
+                                                                                  const secIcons: Record<string, string> = {};
                                                                                   sec.entries.forEach((entry) => {
                                                                                     const lk = entry.mKey.toLowerCase();
                                                                                     const metaType = getChannelTypeMeta(lk).type;
@@ -4236,10 +4440,15 @@ export const DashOperate: React.FC = () => {
                                                                                       unitsMapForNote[lk] ??
                                                                                       unitsMapForNote[entry.mKey] ??
                                                                                       '';
+                                                                                    secIcons[lk] =
+                                                                                      iconMapForNote[lk] ??
+                                                                                      iconMapForNote[entry.mKey] ??
+                                                                                      '';
                                                                                   });
                                                                                   setNoteDraftMap(secDraft);
                                                                                   setNoteTypeDraftMap(secTypes);
                                                                                   setNoteUnitDraftMap(secUnits);
+                                                                                  setNoteIconDraftMap(secIcons);
                                                                                   setNoteGroupNameDraft(
                                                                                     sec.id !== '__ungrouped__'
                                                                                       ? sec.name
@@ -4296,6 +4505,8 @@ export const DashOperate: React.FC = () => {
                                                               onClick={(e) => {
                                                                 e.stopPropagation();
                                                                 setAddColMenu(null);
+                                                                setAddColUnitPicker(null);
+                                                                setAddColIconPicker(null);
                                                                 const rect = e.currentTarget.getBoundingClientRect();
                                                                 setNewGroupName('');
                                                                 setAddGroupMenu((prev) =>
@@ -4362,6 +4573,7 @@ export const DashOperate: React.FC = () => {
                                                                 e.stopPropagation();
                                                                 setAddGroupMenu(null);
                                                                 setAddColUnitPicker(null);
+                                                                setAddColIconPicker(null);
                                                                 setAddColMenu(null);
                                                                 setDeleteGroupModal({
                                                                   devKey: primaryDevKey,
@@ -4421,6 +4633,7 @@ export const DashOperate: React.FC = () => {
                                                                 e.stopPropagation();
                                                                 setAddGroupMenu(null);
                                                                 setAddColUnitPicker(null);
+                                                                setAddColIconPicker(null);
                                                                 const rect = e.currentTarget.getBoundingClientRect();
                                                                 const curGroups = parseDeviceGroups(
                                                                   resolveDeviceGroupsRaw(dev, histRows)
@@ -4654,8 +4867,12 @@ export const DashOperate: React.FC = () => {
                                                           }}
                                                         >
                                                           {grp.cols.map((colKey, cIdx) => {
-                                                            const colLabel = colKey ? channelLabelMap[colKey] || '' : '';
-                                                            const colUnit = colKey ? channelUnitMap[colKey] || '' : '';
+                                                            const lk = colKey ? colKey.toLowerCase() : '';
+                                                            const colLabel = lk ? channelLabelMap[lk] || '' : '';
+                                                            const colUnit = lk ? channelUnitMap[lk] || '' : '';
+                                                            const colIconDef = lk ? getDeviceIconById(channelIconMap[lk]) : null;
+                                                            const ColIcon = colIconDef?.Icon;
+                                                            const colIconColor = lk ? channelColorMap[lk] || '#1D58BB' : '#1D58BB';
                                                             const headerSubLabel = colLabel
                                                               ? colUnit
                                                                 ? `${colLabel} (${colUnit})`
@@ -4702,20 +4919,38 @@ export const DashOperate: React.FC = () => {
                                                                     <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.76rem' }}>
                                                                       {colKey}
                                                                     </span>
-                                                                    {headerSubLabel && (
-                                                                      <span
+                                                                    {(ColIcon || headerSubLabel) && (
+                                                                      <div
                                                                         style={{
-                                                                          fontSize: '0.66rem',
-                                                                          fontWeight: 600,
-                                                                          color: '#475569',
-                                                                          maxWidth: '100%',
-                                                                          overflow: 'hidden',
-                                                                          textOverflow: 'ellipsis',
-                                                                          whiteSpace: 'nowrap'
+                                                                          display: 'inline-flex',
+                                                                          alignItems: 'center',
+                                                                          justifyContent: 'center',
+                                                                          gap: '3px',
+                                                                          maxWidth: '100%'
                                                                         }}
                                                                       >
-                                                                        {headerSubLabel}
-                                                                      </span>
+                                                                        {ColIcon && (
+                                                                          <ColIcon
+                                                                            size={12}
+                                                                            style={{ color: colIconColor, flexShrink: 0 }}
+                                                                          />
+                                                                        )}
+                                                                        {headerSubLabel && (
+                                                                          <span
+                                                                            style={{
+                                                                              fontSize: '0.66rem',
+                                                                              fontWeight: 600,
+                                                                              color: '#475569',
+                                                                              maxWidth: '100%',
+                                                                              overflow: 'hidden',
+                                                                              textOverflow: 'ellipsis',
+                                                                              whiteSpace: 'nowrap'
+                                                                            }}
+                                                                          >
+                                                                            {headerSubLabel}
+                                                                          </span>
+                                                                        )}
+                                                                      </div>
                                                                     )}
                                                                   </div>
                                                                 ) : (
@@ -5118,6 +5353,7 @@ export const DashOperate: React.FC = () => {
             onClick={() => {
               setAddColMenu(null);
               setAddColUnitPicker(null);
+              setAddColIconPicker(null);
             }}
           />
           {(() => {
@@ -5170,6 +5406,37 @@ export const DashOperate: React.FC = () => {
             const unitPanelLeft = canPlaceRight
               ? addColMenu.left + 232 + 8
               : Math.max(12, addColMenu.left - unitPanelWidth - 8);
+
+            const iconPanelWidth = 196;
+            const iconPanelLeft = (() => {
+              if (!addColIconPicker) return unitPanelLeft;
+              const winW = typeof window === 'undefined' ? 1440 : window.innerWidth;
+              if (addColIconPicker.colType === 'alarm' || !addColUnitPicker) {
+                const rightPos = addColMenu.left + 232 + 8;
+                if (rightPos + iconPanelWidth <= winW - 12) return rightPos;
+                return Math.max(12, addColMenu.left - iconPanelWidth - 8);
+              }
+              const rightOfUnit = unitPanelLeft + unitPanelWidth + 8;
+              if (rightOfUnit + iconPanelWidth <= winW - 12) return rightOfUnit;
+              const leftOfUnit = unitPanelLeft - iconPanelWidth - 8;
+              if (leftOfUnit >= 12 && (leftOfUnit + iconPanelWidth <= addColMenu.left || leftOfUnit >= addColMenu.left + 232)) {
+                return leftOfUnit;
+              }
+              const leftOfMenu = addColMenu.left - iconPanelWidth - 8;
+              if (leftOfMenu >= 12) return leftOfMenu;
+              return Math.max(12, winW - iconPanelWidth - 12);
+            })();
+
+            const iconTheme =
+              addColIconPicker?.colType === 'setup'
+                ? { title: 'Chọn icon Dải nhiệt độ', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', hoverBg: '#d1fae5' }
+                : addColIconPicker?.colType === 'control'
+                  ? { title: 'Chọn icon Công tắc', color: '#b45309', bg: '#fffbeb', border: '#fde68a', hoverBg: '#fef3c7' }
+                  : addColIconPicker?.colType === 'timer'
+                    ? { title: 'Chọn icon Hẹn giờ', color: '#7c3aed', bg: '#faf5ff', border: '#ddd6fe', hoverBg: '#f3e8ff' }
+                    : addColIconPicker?.colType === 'alarm'
+                      ? { title: 'Chọn icon Cảnh báo', color: '#dc2626', bg: '#fef2f2', border: '#fecaca', hoverBg: '#fee2e2' }
+                      : { title: 'Chọn icon Đo lường', color: '#1D58BB', bg: '#eff6ff', border: '#bfdbfe', hoverBg: '#dbeafe' };
 
             return (
               <>
@@ -5255,9 +5522,10 @@ export const DashOperate: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setAddColUnitPicker((prev) => (prev === 'meter' ? null : 'meter'))
-                    }
+                    onClick={() => {
+                      setAddColIconPicker(null);
+                      setAddColUnitPicker((prev) => (prev === 'meter' ? null : 'meter'));
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -5283,9 +5551,10 @@ export const DashOperate: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setAddColUnitPicker((prev) => (prev === 'control' ? null : 'control'))
-                    }
+                    onClick={() => {
+                      setAddColIconPicker(null);
+                      setAddColUnitPicker((prev) => (prev === 'control' ? null : 'control'));
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -5311,9 +5580,10 @@ export const DashOperate: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setAddColUnitPicker((prev) => (prev === 'setup' ? null : 'setup'))
-                    }
+                    onClick={() => {
+                      setAddColIconPicker(null);
+                      setAddColUnitPicker((prev) => (prev === 'setup' ? null : 'setup'));
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -5339,9 +5609,10 @@ export const DashOperate: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setAddColUnitPicker((prev) => (prev === 'timer' ? null : 'timer'))
-                    }
+                    onClick={() => {
+                      setAddColIconPicker(null);
+                      setAddColUnitPicker((prev) => (prev === 'timer' ? null : 'timer'));
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -5367,7 +5638,12 @@ export const DashOperate: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSelectAddColumnType('alarm')}
+                    onClick={() => {
+                      setAddColUnitPicker(null);
+                      setAddColIconPicker((prev) =>
+                        prev?.colType === 'alarm' ? null : { colType: 'alarm' }
+                      );
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -5375,8 +5651,12 @@ export const DashOperate: React.FC = () => {
                       width: '100%',
                       padding: '8px 10px',
                       borderRadius: '7px',
-                      border: '1px solid #fecaca',
-                      backgroundColor: '#fef2f2',
+                      border:
+                        addColIconPicker?.colType === 'alarm'
+                          ? '2px solid #dc2626'
+                          : '1px solid #fecaca',
+                      backgroundColor:
+                        addColIconPicker?.colType === 'alarm' ? '#fee2e2' : '#fef2f2',
                       color: '#dc2626',
                       fontSize: '0.8rem',
                       fontWeight: 700,
@@ -5453,7 +5733,10 @@ export const DashOperate: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            handleSelectAddColumnType(addColUnitPicker, undefined, false)
+                            setAddColIconPicker({
+                              colType: addColUnitPicker,
+                              withFeedback: false
+                            })
                           }
                           style={{
                             display: 'flex',
@@ -5463,9 +5746,12 @@ export const DashOperate: React.FC = () => {
                             padding: '8px 10px',
                             borderRadius: '7px',
                             border:
-                              addColUnitPicker === 'timer'
-                                ? '1px solid #ddd6fe'
-                                : '1px solid #fde68a',
+                              addColIconPicker?.colType === addColUnitPicker &&
+                              addColIconPicker?.withFeedback === false
+                                ? `2px solid ${addColUnitPicker === 'timer' ? '#7c3aed' : '#b45309'}`
+                                : addColUnitPicker === 'timer'
+                                  ? '1px solid #ddd6fe'
+                                  : '1px solid #fde68a',
                             backgroundColor:
                               addColUnitPicker === 'timer' ? '#faf5ff' : '#fffbeb',
                             color: addColUnitPicker === 'timer' ? '#7c3aed' : '#b45309',
@@ -5483,7 +5769,10 @@ export const DashOperate: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            handleSelectAddColumnType(addColUnitPicker, undefined, true)
+                            setAddColIconPicker({
+                              colType: addColUnitPicker,
+                              withFeedback: true
+                            })
                           }
                           style={{
                             display: 'flex',
@@ -5492,7 +5781,11 @@ export const DashOperate: React.FC = () => {
                             width: '100%',
                             padding: '8px 10px',
                             borderRadius: '7px',
-                            border: '1px solid #99f6e4',
+                            border:
+                              addColIconPicker?.colType === addColUnitPicker &&
+                              addColIconPicker?.withFeedback === true
+                                ? '2px solid #0f766e'
+                                : '1px solid #99f6e4',
                             backgroundColor: '#f0fdfa',
                             color: '#0f766e',
                             fontSize: '0.76rem',
@@ -5516,35 +5809,133 @@ export const DashOperate: React.FC = () => {
                           gap: '5px'
                         }}
                       >
-                        {activeUnitOptions.map((opt) => (
-                          <button
-                            key={opt.label}
-                            type="button"
-                            onClick={() =>
-                              handleSelectAddColumnType(addColUnitPicker, opt.value)
-                            }
-                            style={{
-                              padding: '6px 4px',
-                              borderRadius: '6px',
-                              border:
-                                addColUnitPicker === 'setup'
-                                  ? '1px solid #a7f3d0'
-                                  : '1px solid #bfdbfe',
-                              backgroundColor:
-                                addColUnitPicker === 'setup' ? '#ecfdf5' : '#eff6ff',
-                              color: addColUnitPicker === 'setup' ? '#047857' : '#1D58BB',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              textAlign: 'center',
-                              whiteSpace: 'nowrap'
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                        {activeUnitOptions.map((opt) => {
+                          const isSelectedOpt =
+                            addColIconPicker?.colType === addColUnitPicker &&
+                            addColIconPicker?.selectedUnit === opt.value;
+                          return (
+                            <button
+                              key={opt.label}
+                              type="button"
+                              onClick={() =>
+                                setAddColIconPicker({
+                                  colType: addColUnitPicker,
+                                  selectedUnit: opt.value
+                                })
+                              }
+                              style={{
+                                padding: '6px 4px',
+                                borderRadius: '6px',
+                                border: isSelectedOpt
+                                  ? `2px solid ${addColUnitPicker === 'setup' ? '#047857' : '#1D58BB'}`
+                                  : addColUnitPicker === 'setup'
+                                    ? '1px solid #a7f3d0'
+                                    : '1px solid #bfdbfe',
+                                backgroundColor: isSelectedOpt
+                                  ? addColUnitPicker === 'setup'
+                                    ? '#d1fae5'
+                                    : '#dbeafe'
+                                  : addColUnitPicker === 'setup'
+                                    ? '#ecfdf5'
+                                    : '#eff6ff',
+                                color: addColUnitPicker === 'setup' ? '#047857' : '#1D58BB',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                textAlign: 'center',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* BẢNG CHỌN ICON CHO TỪNG LOẠI THIẾT BỊ */}
+                {addColIconPicker && (
+                  <div
+                    style={{
+                      position: 'fixed',
+                      top: `${addColMenu.top}px`,
+                      left: `${iconPanelLeft}px`,
+                      zIndex: 10001,
+                      backgroundColor: '#ffffff',
+                      borderRadius: '10px',
+                      border: `1px solid ${iconTheme.border}`,
+                      boxShadow: '0 14px 32px rgba(15, 23, 42, 0.24)',
+                      padding: '8px',
+                      width: `${iconPanelWidth}px`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px'
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: iconTheme.color,
+                        padding: '2px 4px',
+                        borderBottom: '1px solid #f1f5f9',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px'
+                      }}
+                    >
+                      <span>{iconTheme.title}</span>
+                      <span style={{ fontFamily: 'monospace', fontSize: '0.7rem' }}>
+                        {addColIconPicker.withFeedback ? `${nextCol}, ${nextFeedbackCol}` : nextCol}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(4, 1fr)',
+                        gap: '6px',
+                        maxHeight: '260px',
+                        overflowY: 'auto'
+                      }}
+                    >
+                      {getDeviceIconsByCategory(addColIconPicker.colType).map((iconDef) => {
+                        const IconComp = iconDef.Icon;
+                        return (
+                          <button
+                            key={iconDef.id}
+                            type="button"
+                            aria-label={iconDef.label}
+                            onClick={() =>
+                              handleSelectAddColumnType(
+                                addColIconPicker.colType,
+                                addColIconPicker.selectedUnit,
+                                Boolean(addColIconPicker.withFeedback),
+                                iconDef.id
+                              )
+                            }
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              height: '38px',
+                              padding: '6px',
+                              borderRadius: '7px',
+                              border: `1px solid ${iconTheme.border}`,
+                              backgroundColor: iconTheme.bg,
+                              color: iconTheme.color,
+                              cursor: 'pointer'
+                            }}
+                            title={iconDef.label}
+                          >
+                            <IconComp size={18} />
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </>

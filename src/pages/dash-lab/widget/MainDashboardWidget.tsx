@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Building2, User, Cpu, HelpCircle } from 'lucide-react';
-
+import { Building2, User, List, Table2 } from 'lucide-react';
+import { getDeviceIconById } from '../../../constants/deviceIcons';
 export interface LabTelemetryRow {
   id?: number;
   device_id: number;
@@ -18,7 +18,7 @@ export interface LabTelemetryRow {
   show?: any;
   meter?: string | null;
   control?: string | null;
-  setup?: string | null;
+  setup?: string | null; timer?: string | null; alarm?: string | null; icon?: string | null; device_groups?: string | null; units?: string | null; feedback?: string | null;
   recorded_at: string;
   history_rows?: LabTelemetryRow[];
 }
@@ -161,342 +161,358 @@ export const extractMValuesFromRow = (row: any): Record<string, any> => {
   return result;
 };
 
-const isExcludedControlNote = (label: string): boolean => {
-  const normalized = label.trim().toLowerCase().replace(/\s+/g, ' ');
-  return (
-    normalized === 'bật / tắt' ||
-    normalized === 'bật/tắt' ||
-    normalized.includes('bật / tắt') ||
-    normalized.includes('bật/tắt') ||
-    normalized === 'cài đặt nhiệt độ' ||
-    normalized.includes('cài đặt nhiệt độ')
-  );
-};
 
-const hasValidTelemetryValue = (dev: LabTelemetryRow): boolean => {
-  const valuesPayload = parseJsonMap(dev.show);
 
-  for (const [k, v] of Object.entries(valuesPayload)) {
-    const lk = k.toLowerCase();
-    if (lk === 'status' || lk === 'time' || lk === 'timestamp' || lk === 'device_code') continue;
-    if (v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim() !== 'null') {
-      return true;
+
+export interface LabDeviceGroupDef {
+  id: string;
+  name: string;
+  channels: string[];
+}
+
+export const parseLabDeviceGroups = (raw: any): LabDeviceGroupDef[] => {
+  if (!raw) return [];
+  let decoded: any = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === '[]' || trimmed === '{}' || trimmed.toLowerCase() === 'null') {
+      return [];
+    }
+    try {
+      decoded = JSON.parse(trimmed);
+    } catch {
+      return [];
     }
   }
-  return false;
+  if (!Array.isArray(decoded)) return [];
+  const result: LabDeviceGroupDef[] = [];
+  decoded.forEach((entry, idx) => {
+    if (!entry || typeof entry !== 'object') return;
+    const id = String(entry.id || '').trim() || `group_${idx}`;
+    const name = String(entry.name || '').trim() || `Nhóm ${idx + 1}`;
+    const channels: string[] = [];
+    const seen = new Set<string>();
+    if (Array.isArray(entry.channels)) {
+      entry.channels.forEach((ch: any) => {
+        const lk = String(ch || '').trim().toLowerCase();
+        if (/^m\d+$/i.test(lk) && !seen.has(lk)) {
+          seen.add(lk);
+          channels.push(lk);
+        }
+      });
+    }
+    result.push({ id, name, channels });
+  });
+  return result;
 };
+
+const channelIndex = (ch: string): number => parseInt(ch.replace(/[^0-9]/g, ''), 10) || 0;
+
+const formatMeterValue = (rawVal: any): string => {
+  if (rawVal === null || rawVal === undefined) return '--';
+  if (typeof rawVal === 'number') {
+    if (Number.isNaN(rawVal)) return '--';
+    if (Number.isInteger(rawVal)) return String(rawVal);
+    return rawVal.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  const str = String(rawVal).trim();
+  if (!str || str.toLowerCase() === 'null') return '--';
+  const parsed = Number(str);
+  if (!Number.isNaN(parsed)) {
+    if (Number.isInteger(parsed)) return String(parsed);
+    return parsed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return str;
+};
+
+interface MeterCardItem {
+  code: string;
+  channel: string;
+  displayName: string;
+  unit: string;
+  iconId: string;
+  valueText: string;
+}
+
+interface MeterGroupSection {
+  id: string;
+  title: string;
+  items: MeterCardItem[];
+}
 
 export const MainDashboardWidget: React.FC<MainDashboardWidgetProps> = ({
   projectName,
   customerName,
   devices
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  const validDevices = useMemo(() => {
-    return devices.filter(hasValidTelemetryValue);
+  // Xây dựng các khung nhóm (device_groups) giống hệt meter_dashboard_screen.dart trên AAA_Mobile / AAA_Android
+  const meterGroups = useMemo<MeterGroupSection[]>(() => {
+    const sections: MeterGroupSection[] = [];
+
+    devices.forEach((dev, idx) => {
+      const devCode = String(dev.device_code || `DEV_${idx + 1}`).trim().toUpperCase();
+      const devName = String(dev.device_name || devCode).trim();
+      const areaName =
+        String(dev.floor || '').trim() || String(dev.project_name || '').trim() || devName;
+      const historyRows: LabTelemetryRow[] =
+        Array.isArray(dev.history_rows) && dev.history_rows.length > 0 ? dev.history_rows : [dev];
+
+      const meterMap: Record<string, string> = {};
+      const unitsMap: Record<string, string> = {};
+      const iconMap: Record<string, string> = {};
+      let groupsRaw: any = dev.device_groups;
+
+      const collectRowMeta = (r: LabTelemetryRow) => {
+        Object.entries(parseMeterMapping(r.meter)).forEach(([k, v]) => {
+          if (!(k in meterMap) || (meterMap[k] === '' && v !== '')) meterMap[k] = v;
+        });
+        Object.entries(parseMeterMapping(r.units)).forEach(([k, v]) => {
+          if (v && !unitsMap[k]) unitsMap[k] = v;
+        });
+        Object.entries(parseMeterMapping(r.icon)).forEach(([k, v]) => {
+          if (v && !iconMap[k]) iconMap[k] = v;
+        });
+        if (!groupsRaw && r.device_groups) groupsRaw = r.device_groups;
+      };
+
+      collectRowMeta(dev);
+      historyRows.forEach(collectRowMeta);
+      if (Object.keys(meterMap).length === 0) return;
+
+      // Lấy giá trị mới nhất của từng kênh từ show (từ bản ghi mới nhất về cũ)
+      const latestVals: Record<string, any> = {};
+      [dev, ...historyRows.filter((r) => r !== dev)].forEach((r) => {
+        const vals = extractMValuesFromRow(r);
+        Object.entries(vals).forEach(([k, v]) => {
+          const lk = k.toLowerCase();
+          if (!(lk in latestVals)) {
+            latestVals[lk] = v;
+          }
+        });
+      });
+
+      const cardByChannel: Record<string, MeterCardItem> = {};
+      Object.keys(meterMap)
+        .sort((a, b) => channelIndex(a) - channelIndex(b))
+        .forEach((channel) => {
+          const label = (meterMap[channel] || '').trim();
+          cardByChannel[channel] = {
+            code: `${devCode}_${channel}`,
+            channel,
+            displayName: label || channel,
+            unit: (unitsMap[channel] || '').trim(),
+            iconId: (iconMap[channel] || '').trim(),
+            valueText: channel in latestVals ? formatMeterValue(latestVals[channel]) : '--'
+          };
+        });
+
+      const deviceGroups = parseLabDeviceGroups(groupsRaw);
+      const assigned = new Set<string>();
+
+      deviceGroups.forEach((grp) => {
+        const grpChannels = grp.channels
+          .filter((ch) => ch in cardByChannel)
+          .sort((a, b) => channelIndex(a) - channelIndex(b));
+        if (grpChannels.length === 0) return;
+        const items: MeterCardItem[] = [];
+        grpChannels.forEach((ch) => {
+          assigned.add(ch);
+          items.push(cardByChannel[ch]);
+        });
+        sections.push({
+          id: `${devCode}_${grp.id}`,
+          title: grp.name,
+          items
+        });
+      });
+
+      const ungrouped = Object.keys(cardByChannel)
+        .filter((ch) => !assigned.has(ch))
+        .sort((a, b) => channelIndex(a) - channelIndex(b));
+      if (ungrouped.length > 0) {
+        sections.push({
+          id: `${devCode}___ungrouped__`,
+          title: deviceGroups.length === 0 ? areaName : 'Thông số chưa phân nhóm',
+          items: ungrouped.map((ch) => cardByChannel[ch])
+        });
+      }
+    });
+
+    return sections;
   }, [devices]);
 
-  const collectMColumnsAndNotes = (targetDevices: LabTelemetryRow[]): Record<string, string> => {
-    const mColSet = new Set<string>();
-    const resolvedMeters: Record<string, string> = {};
-
-    const collectFromRow = (row: any) => {
-      if (!row || typeof row !== 'object') return;
-      const meterMap = parseMeterMapping(row.meter);
-      Object.entries(meterMap).forEach(([lk, label]) => {
-        if (/^m\d+$/i.test(lk)) {
-          mColSet.add(lk);
-          if (label && (!resolvedMeters[lk] || resolvedMeters[lk] === '')) {
-            resolvedMeters[lk] = label;
-          }
-        }
-      });
-
-      const mVals = extractMValuesFromRow(row);
-      Object.keys(mVals).forEach((k) => mColSet.add(k));
-    };
-
-    targetDevices.forEach((dev) => {
-      collectFromRow(dev);
-      if (Array.isArray(dev.history_rows)) {
-        dev.history_rows.forEach((hRow) => collectFromRow(hRow));
-      }
-    });
-
-    const sortedKeys = Array.from(mColSet).sort((a, b) => {
-      const na = parseInt(a.replace(/[^0-9]/g, ''), 10) || 0;
-      const nb = parseInt(b.replace(/[^0-9]/g, ''), 10) || 0;
-      return na - nb;
-    });
-
-    const orderedResult: Record<string, string> = {};
-    sortedKeys.forEach((mKey) => {
-      orderedResult[mKey] = (resolvedMeters[mKey] || '').trim();
-    });
-    return orderedResult;
-  };
-
-  const categories = useMemo(() => {
-    const mColumnsWithNotes = collectMColumnsAndNotes(validDevices);
-    const list: Array<{ key: string; label: string }> = [{ key: 'all', label: 'Tất cả' }];
-
-    Object.entries(mColumnsWithNotes).forEach(([mKey, mappedLabel]) => {
-      if (mappedLabel && isExcludedControlNote(mappedLabel)) {
-        return;
-      }
-      list.push({
-        key: mKey,
-        label: mappedLabel || mKey
-      });
-    });
-
-    return list;
-  }, [validDevices]);
-
-  const filteredDevices = useMemo(() => {
-    return validDevices.filter((d) => {
-      if (selectedCategory === 'all') return true;
-      const devMCols = collectMColumnsAndNotes([d]);
-      if (selectedCategory in devMCols) return true;
-      return d.device_type === selectedCategory;
-    });
-  }, [validDevices, selectedCategory]);
-
-  const renderDeviceTelemetryTable = (dev: LabTelemetryRow) => {
+  const renderDeviceHistoryTable = (dev: LabTelemetryRow) => {
     const historyRows: LabTelemetryRow[] =
       Array.isArray(dev.history_rows) && dev.history_rows.length > 0 ? dev.history_rows : [dev];
 
     const mColSet = new Set<string>();
     const resolvedNotes: Record<string, string> = {};
+    const resolvedIcons: Record<string, string> = {};
+    const resolvedUnits: Record<string, string> = {};
 
-    const collectMeter = (rawMeter: any) => {
-      const map = parseMeterMapping(rawMeter);
-      Object.entries(map).forEach(([lk, label]) => {
-        if (/^m\d+$/i.test(lk)) {
-          mColSet.add(lk);
-          if (label && (!resolvedNotes[lk] || resolvedNotes[lk] === '')) {
-            resolvedNotes[lk] = label;
-          }
-        }
+    const collectFromRow = (r: LabTelemetryRow) => {
+      Object.entries(parseMeterMapping(r.meter)).forEach(([lk, label]) => {
+        mColSet.add(lk);
+        if (label && !resolvedNotes[lk]) resolvedNotes[lk] = label;
+      });
+      Object.entries(parseMeterMapping(r.icon)).forEach(([lk, ic]) => {
+        if (ic && !resolvedIcons[lk]) resolvedIcons[lk] = ic;
+      });
+      Object.entries(parseMeterMapping(r.units)).forEach(([lk, u]) => {
+        if (u && !resolvedUnits[lk]) resolvedUnits[lk] = u;
       });
     };
 
-    collectMeter(dev.meter);
-    historyRows.forEach((row) => {
-      collectMeter(row.meter);
-      const mVals = extractMValuesFromRow(row);
-      Object.keys(mVals).forEach((k) => mColSet.add(k));
-    });
+    collectFromRow(dev);
+    historyRows.forEach(collectFromRow);
 
-    const mCols = Array.from(mColSet).sort((a, b) => {
-      const na = parseInt(a.replace(/[^0-9]/g, ''), 10) || 0;
-      const nb = parseInt(b.replace(/[^0-9]/g, ''), 10) || 0;
-      return na - nb;
-    });
-
-    if (mCols.length === 0) {
-      mCols.push('m1');
-    }
-
-    const timeColWidth = 148;
-    const colHeaders: Record<string, string> = {};
-    const colWidths: Record<string, number> = {};
-
-    mCols.forEach((mKey) => {
-      const mappedLabel = (resolvedNotes[mKey] || '').trim();
-      const headerText = mappedLabel || mKey;
-      colHeaders[mKey] = headerText;
-      colWidths[mKey] =
-        headerText.length > 7 ? Math.min(Math.max(headerText.length * 7.5 + 20, 84), 180) : 76;
-    });
+    const mCols = Array.from(mColSet).sort((a, b) => channelIndex(a) - channelIndex(b));
+    if (mCols.length === 0) return null;
 
     return (
       <div
+        key={`${dev.device_id}-${dev.device_code}`}
         style={{
           backgroundColor: '#FFFFFF',
           border: '1px solid #CBD5E1',
-          borderRadius: '6px',
+          borderRadius: '10px',
           overflowX: 'auto'
         }}
       >
-        <div style={{ display: 'inline-block', minWidth: '100%' }}>
-          {/* Hàng Header: Cập nhật lúc | Tên chuyển đổi trong cột meter hoặc m1, m2, ... */}
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: '#F8FAFC',
-              borderBottom: '1px solid #CBD5E1'
-            }}
-          >
-            <div
-              style={{
-                width: `${timeColWidth}px`,
-                minWidth: `${timeColWidth}px`,
-                height: '36px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0 10px',
-                borderRight: '1px solid #E2E8F0',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#475569',
-                boxSizing: 'border-box'
-              }}
-            >
-              Cập nhật lúc
-            </div>
-            {mCols.map((mKey, mIdx) => {
-              const isLastCol = mIdx === mCols.length - 1;
-              const headerText = colHeaders[mKey] || mKey;
-              const colWidth = colWidths[mKey] || 76;
-              return (
-                <div
-                  key={mKey}
-                  title={headerText}
-                  style={{
-                    width: `${colWidth}px`,
-                    minWidth: `${colWidth}px`,
-                    height: '36px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '0 6px',
-                    borderRight: isLastCol ? 'none' : '1px solid #E2E8F0',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: '#1D58BB',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  {headerText}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Các hàng dữ liệu lịch sử */}
-          <div style={{ maxHeight: '210px', overflowY: 'auto' }}>
-            {historyRows.map((row, rIdx) => {
-              const isLastRow = rIdx === historyRows.length - 1;
-              const recordedAt = String(row.recorded_at || '--').trim();
-              const mVals = extractMValuesFromRow(row);
-
-              return (
-                <div
-                  key={`${row.id || rIdx}-${recordedAt}`}
-                  style={{
-                    display: 'flex',
-                    backgroundColor: rIdx === 0 ? '#F0FDF4' : '#FFFFFF',
-                    borderBottom: isLastRow ? 'none' : '1px solid #F1F5F9'
-                  }}
-                >
-                  <div
+        <div
+          style={{
+            padding: '7px 10px',
+            backgroundColor: '#EFF6FF',
+            borderBottom: '1px solid #DBEAFE',
+            fontSize: '12px',
+            fontWeight: 700,
+            color: '#1D58BB'
+          }}
+        >
+          {dev.device_name || dev.device_code}
+        </div>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+          <thead>
+            <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
+              <th style={{ padding: '7px 8px', textAlign: 'center', color: '#475569', whiteSpace: 'nowrap' }}>
+                Cập nhật lúc
+              </th>
+              {mCols.map((mKey) => {
+                const iconDef = getDeviceIconById(resolvedIcons[mKey]);
+                const IconComp = iconDef?.Icon;
+                const label = resolvedNotes[mKey] || mKey;
+                const unit = resolvedUnits[mKey] || '';
+                return (
+                  <th
+                    key={mKey}
                     style={{
-                      width: `${timeColWidth}px`,
-                      minWidth: `${timeColWidth}px`,
-                      height: '34px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: '0 8px',
-                      borderRight: '1px solid #F1F5F9',
-                      fontSize: '11.5px',
-                      fontFamily: 'monospace',
-                      color: '#64748B',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      boxSizing: 'border-box'
+                      padding: '7px 8px',
+                      textAlign: 'center',
+                      color: '#1D58BB',
+                      whiteSpace: 'nowrap'
                     }}
                   >
-                    {recordedAt || '--'}
-                  </div>
-                  {mCols.map((mKey, mIdx) => {
-                    const isLastCol = mIdx === mCols.length - 1;
-                    const colWidth = colWidths[mKey] || 76;
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      {IconComp && <IconComp size={12} />}
+                      <span>{unit ? `${label} (${unit})` : label}</span>
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {historyRows.slice(0, 8).map((row, rIdx) => {
+              const mVals = extractMValuesFromRow(row);
+              return (
+                <tr
+                  key={`${row.id || rIdx}-${row.recorded_at}`}
+                  style={{
+                    backgroundColor: rIdx === 0 ? '#F0FDF4' : '#FFFFFF',
+                    borderBottom: '1px solid #F1F5F9'
+                  }}
+                >
+                  <td
+                    style={{
+                      padding: '6px 8px',
+                      textAlign: 'center',
+                      fontFamily: 'monospace',
+                      color: '#64748B',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {String(row.recorded_at || '--').trim()}
+                  </td>
+                  {mCols.map((mKey) => {
                     const val = mVals[mKey];
                     const hasVal = val !== null && val !== undefined && String(val).trim() !== '';
-
+                    const unit = resolvedUnits[mKey] || '';
                     return (
-                      <div
+                      <td
                         key={mKey}
                         style={{
-                          width: `${colWidth}px`,
-                          minWidth: `${colWidth}px`,
-                          height: '34px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: '0 6px',
-                          borderRight: isLastCol ? 'none' : '1px solid #F1F5F9',
-                          fontSize: '12px',
+                          padding: '6px 8px',
+                          textAlign: 'center',
                           fontFamily: 'monospace',
                           fontWeight: hasVal ? 700 : 400,
                           color: hasVal ? '#0F172A' : '#CBD5E1',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          boxSizing: 'border-box'
+                          whiteSpace: 'nowrap'
                         }}
                       >
-                        {hasVal ? String(val) : '--'}
-                      </div>
+                        {hasVal ? (unit ? `${formatMeterValue(val)} ${unit}` : formatMeterValue(val)) : '--'}
+                      </td>
                     );
                   })}
-                </div>
+                </tr>
               );
             })}
-          </div>
-        </div>
+          </tbody>
+        </table>
       </div>
     );
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* 1. Thông tin Dự án & Tên khách hàng (Tương tự ProjectHeaderWidget) */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* 1. Header Dự án (tương tự ProjectHeader trên AAA_Mobile) */}
       <div
         style={{
           width: '100%',
-          padding: '14px 16px',
+          padding: '12px 14px',
           backgroundColor: '#FFFFFF',
-          borderRadius: '16px',
+          borderRadius: '14px',
           border: '1px solid #E2E8F0',
           boxShadow: '0 3px 10px rgba(0, 0, 0, 0.03)',
           display: 'flex',
           alignItems: 'center',
-          gap: '14px',
+          gap: '12px',
           boxSizing: 'border-box'
         }}
       >
         <div
           style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '14px',
+            width: '42px',
+            height: '42px',
+            borderRadius: '12px',
             background: 'linear-gradient(135deg, #2563EB, #1D58BB)',
-            boxShadow: '0 4px 10px rgba(37, 99, 235, 0.28)',
+            boxShadow: '0 4px 10px rgba(37, 99, 235, 0.25)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}
         >
-          <Building2 size={24} color="#FFFFFF" />
+          <Building2 size={21} color="#FFFFFF" />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div
             title={projectName}
             style={{
-              fontSize: '15.5px',
+              fontSize: '14.5px',
               fontWeight: 700,
               color: '#0F172A',
-              letterSpacing: '-0.2px',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis'
@@ -506,176 +522,231 @@ export const MainDashboardWidget: React.FC<MainDashboardWidgetProps> = ({
           </div>
           <div
             style={{
-              marginTop: '3px',
+              marginTop: '2px',
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
-              fontSize: '12px',
+              fontSize: '11.5px',
               fontWeight: 500,
               color: '#64748B'
             }}
           >
-            <User size={14} color="#64748B" />
-            <span
-              style={{
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}
-            >
+            <User size={13} color="#64748B" />
+            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               Khách hàng: {customerName}
             </span>
           </div>
         </div>
-      </div>
 
-      {/* 2. Khối Quản lý thiết bị (Tương tự DeviceManagementWidget) */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {/* Header Khối */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              padding: '6px',
-              backgroundColor: 'rgba(29, 88, 187, 0.1)',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Cpu size={18} color="#1D58BB" />
-          </div>
-          <span
-            style={{
-              fontSize: '16px',
-              fontWeight: 700,
-              color: '#0F172A'
-            }}
-          >
-            Quản lý thiết bị ({validDevices.length})
-          </span>
-        </div>
-
-        {/* Filter Tabs phân loại theo cột meter */}
+        {/* Nút chuyển nhanh giữa giao diện thẻ Mobile & bảng lịch sử */}
         <div
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            overflowX: 'auto',
-            paddingBottom: '4px'
+            display: 'inline-flex',
+            borderRadius: '8px',
+            border: '1px solid #E2E8F0',
+            backgroundColor: '#F8FAFC',
+            padding: '2px',
+            flexShrink: 0
           }}
         >
-          {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setSelectedCategory(cat.key)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: `1px solid ${isSelected ? '#1D58BB' : '#E2E8F0'}`,
-                  backgroundColor: isSelected ? '#1D58BB' : '#FFFFFF',
-                  color: isSelected ? '#FFFFFF' : '#64748B',
-                  fontSize: '12px',
-                  fontWeight: isSelected ? 700 : 500,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'all 0.18s ease'
-                }}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Danh sách thiết bị */}
-        {filteredDevices.length === 0 ? (
-          <div
+          <button
+            type="button"
+            onClick={() => setViewMode('cards')}
+            title="Hiển thị thẻ theo nhóm giống AAA_Mobile"
             style={{
-              width: '100%',
-              padding: '28px',
-              backgroundColor: '#FFFFFF',
-              borderRadius: '14px',
-              border: '1px solid #E2E8F0',
-              display: 'flex',
-              flexDirection: 'column',
+              padding: '4px 7px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: viewMode === 'cards' ? '#1D58BB' : 'transparent',
+              color: viewMode === 'cards' ? '#FFFFFF' : '#64748B',
+              display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              boxSizing: 'border-box'
+              cursor: 'pointer'
             }}
           >
-            <HelpCircle size={36} color="#94A3B8" />
-            <span style={{ fontSize: '13px', color: '#64748B', textAlign: 'center' }}>
-              Không tìm thấy thiết bị nào thuộc danh mục này
-            </span>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {filteredDevices.map((dev) => {
-              const name = dev.device_name || dev.device_code || 'Thiết bị';
-              const floor = dev.floor || dev.project_name || 'Khu vực chính';
-
-              return (
-                <div
-                  key={`${dev.device_id}-${dev.device_code}`}
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '14px',
-                    border: '1px solid #E2E8F0',
-                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.02)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px'
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px'
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        color: '#0F172A',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
-                      }}
-                    >
-                      {name}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 500,
-                        color: '#64748B',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      Vị trí: {floor}
-                    </span>
-                  </div>
-
-                  {renderDeviceTelemetryTable(dev)}
-                </div>
-              );
-            })}
-          </div>
-        )}
+            <List size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            title="Hiển thị bảng lịch sử đo"
+            style={{
+              padding: '4px 7px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: viewMode === 'table' ? '#1D58BB' : 'transparent',
+              color: viewMode === 'table' ? '#FFFFFF' : '#64748B',
+              display: 'inline-flex',
+              alignItems: 'center',
+              cursor: 'pointer'
+            }}
+          >
+            <Table2 size={13} />
+          </button>
+        </div>
       </div>
+
+      {/* 2. Danh sách khung nhóm Đo lường giống meter_dashboard_screen.dart */}
+      {meterGroups.length === 0 ? (
+        <div
+          style={{
+            width: '100%',
+            padding: '30px 16px',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '13px',
+            border: '1px solid #E2E8F0',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '6px',
+            boxSizing: 'border-box'
+          }}
+        >
+          <List size={34} color="#94A3B8" />
+          <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
+            Chưa có thông số đo lường
+          </span>
+          <span style={{ fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+            Chưa có kênh nào được khai báo trong cột meter.
+          </span>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {devices.map((dev) => renderDeviceHistoryTable(dev))}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {meterGroups.map((group) => (
+            <div key={group.id} style={{ position: 'relative', paddingTop: '10px' }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '12px',
+                  top: '0px',
+                  zIndex: 1,
+                  backgroundColor: '#F8FAFC',
+                  padding: '0 6px',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  color: '#1D58BB',
+                  lineHeight: '20px'
+                }}
+              >
+                {group.title}
+              </div>
+              <div
+                style={{
+                  width: '100%',
+                  padding: '16px 8px 8px 8px',
+                  borderRadius: '12px',
+                  border: '1.2px solid #93C5FD',
+                  backgroundColor: '#F8FAFC',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  boxSizing: 'border-box'
+                }}
+              >
+                {group.items.map((item) => {
+                  const hasCustomName =
+                    item.displayName.trim() !== '' &&
+                    item.displayName.toLowerCase() !== item.channel.toLowerCase();
+                  const hasReading = item.valueText !== '--';
+                  const displayValue = item.unit
+                    ? `${item.valueText} ${item.unit}`
+                    : item.valueText;
+                  const iconDef = getDeviceIconById(item.iconId);
+                  const CardIcon = iconDef?.Icon;
+
+                  return (
+                    <div
+                      key={item.code}
+                      style={{
+                        padding: '10px',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: '11px',
+                        border: '1px solid #E2E8F0',
+                        boxShadow: '0 1.5px 5px rgba(0, 0, 0, 0.02)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '9px'
+                      }}
+                    >
+                      {CardIcon && (
+                        <div
+                          title={iconDef?.label}
+                          style={{
+                            width: '34px',
+                            height: '34px',
+                            borderRadius: '9px',
+                            backgroundColor: '#EFF6FF',
+                            border: '1px solid #BFDBFE',
+                            color: '#1D58BB',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                          }}
+                        >
+                          <CardIcon size={18} />
+                        </div>
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {hasCustomName ? (
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
+                            <span>{item.displayName}</span>
+                            <span
+                              style={{
+                                marginLeft: '6px',
+                                fontSize: '11.5px',
+                                fontWeight: 500,
+                                color: '#94A3B8',
+                                fontFamily: 'monospace'
+                              }}
+                            >
+                              {item.channel}
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              fontSize: '13px',
+                              fontWeight: 800,
+                              color: '#0F172A',
+                              fontFamily: 'monospace'
+                            }}
+                          >
+                            {item.channel}
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          minWidth: '56px',
+                          textAlign: 'center',
+                          padding: '5px 10px',
+                          borderRadius: '9px',
+                          backgroundColor: hasReading ? '#EFF6FF' : '#F1F5F9',
+                          border: `1px solid ${hasReading ? '#BFDBFE' : '#E2E8F0'}`,
+                          color: hasReading ? '#1D58BB' : '#64748B',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
+                        }}
+                      >
+                        {displayValue}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
 
 export default MainDashboardWidget;
-

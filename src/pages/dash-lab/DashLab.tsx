@@ -3,21 +3,28 @@ import '../dash/Dash.css';
 import { DashAside } from '../../components/common/DashAside';
 import { DashHeader } from '../../components/common/DashHeader';
 import {
-  Building2,
   RefreshCw,
   CheckCircle2,
   LayoutDashboard,
   Sliders,
   BarChart3,
-  Play,
-  Pause
+  CalendarClock,
+  BellRing
 } from 'lucide-react';
-import {
-  MainDashboardWidget,
-  type LabTelemetryRow
-} from './widget/MainDashboardWidget';
+import { MainDashboardWidget } from './widget/MainDashboardWidget';
 import { ControlDashboardWidget } from './widget/ControlDashboardWidget';
+import { TimerDashboardWidget } from './widget/TimerDashboardWidget';
+import { AlertDashboardWidget, countActiveLabAlerts } from './widget/AlertDashboardWidget';
 import { DiagramDashboardWidget } from './widget/DiagramDashboardWidget';
+import {
+  LabSandboxPanel,
+  DEFAULT_SANDBOX_CONFIG,
+  loadSandboxConfig,
+  saveSandboxConfig,
+  buildSandboxLabDevice,
+  type SandboxConfig,
+  type SandboxLogEntry
+} from './widget/LabSandboxPanel';
 
 interface CurrentUserData {
   id?: number;
@@ -26,38 +33,23 @@ interface CurrentUserData {
   username?: string;
 }
 
-const parseRecordedAtMs = (val?: string): number => {
-  if (!val) return 0;
-  const s = String(val).trim();
-  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-  if (dmy) {
-    return new Date(
-      Number(dmy[3]),
-      Number(dmy[2]) - 1,
-      Number(dmy[1]),
-      Number(dmy[4] || 0),
-      Number(dmy[5] || 0),
-      Number(dmy[6] || 0)
-    ).getTime();
-  }
-  const t = new Date(s).getTime();
-  return Number.isNaN(t) ? 0 : t;
-};
-
 export const DashLab: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<CurrentUserData | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [telemetryDevices, setTelemetryDevices] = useState<LabTelemetryRow[]>([]);
-  const [selectedProject, setSelectedProject] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-  const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
+  const [sandboxConfig, setSandboxConfig] = useState<SandboxConfig>(() => loadSandboxConfig());
+  const [sandboxRegistered, setSandboxRegistered] = useState<boolean>(false);
+  const [sandboxLiveShow, setSandboxLiveShow] = useState<Record<string, any>>({});
+  const [sandboxHistory, setSandboxHistory] = useState<
+    Array<{ show: Record<string, any>; recorded_at: string }>
+  >([]);
+  const [sandboxLogs, setSandboxLogs] = useState<SandboxLogEntry[]>([]);
+  const sandboxCodeRef = useRef<string>(sandboxConfig.deviceCode);
+  const [selectedView, setSelectedView] = useState<'all' | 'meter' | 'control' | 'timer' | 'alert' | 'diagram'>('all');
   const [wsStatus, setWsStatus] = useState<'connected' | 'disconnected' | 'connecting'>('connecting');
   const [lastFetched, setLastFetched] = useState<string>('--:--:--');
-
-  const pollTimerRef = useRef<any>(null);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -78,74 +70,67 @@ export const DashLab: React.FC = () => {
     }
   }, []);
 
-  const fetchTelemetryData = async (showSpinner = false) => {
-    if (showSpinner) setLoading(true);
+  useEffect(() => {
+    sandboxCodeRef.current = sandboxConfig.deviceCode;
+    saveSandboxConfig(sandboxConfig);
+  }, [sandboxConfig]);
+
+  const registerSandboxCode = async (activeCode: string) => {
+    const cleanCode = activeCode.trim();
+    if (!cleanCode) {
+      setSandboxRegistered(false);
+      return;
+    }
     try {
-      const res = await fetch('/api/telemetry-data?limit=500');
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        const rawList: LabTelemetryRow[] = json.data;
-        const groupedByDev = new Map<number, LabTelemetryRow[]>();
-
-        rawList.forEach((row) => {
-          const dId = Number(row.device_id || 0);
-          if (!groupedByDev.has(dId)) {
-            groupedByDev.set(dId, []);
-          }
-          groupedByDev.get(dId)!.push(row);
-        });
-
-        let localMcCache: Record<string, { meter?: string; control?: string; setup?: string }> = {};
-        try {
-          const savedMc = localStorage.getItem('aaa_telemetry_meter_control_cache');
-          if (savedMc) localMcCache = JSON.parse(savedMc);
-        } catch {
-          // ignore
-        }
-
-        const uniqueDevices: LabTelemetryRow[] = [];
-        groupedByDev.forEach((rows) => {
-          const sorted = [...rows].sort((a, b) => {
-            const diff = parseRecordedAtMs(b.recorded_at) - parseRecordedAtMs(a.recorded_at);
-            if (diff !== 0) return diff;
-            return Number(b.id || 0) - Number(a.id || 0);
-          });
-          const dKey = sorted[0]?.device_code || String(sorted[0]?.device_id || '');
-          const cachedMc = localMcCache[dKey];
-          const isValidMc = (v: any) => {
-            if (!v) return false;
-            if (typeof v === 'object') return Object.keys(v).length > 0;
-            const s = String(v).trim();
-            return s !== '' && s !== '[object Object]' && s !== 'null' && s !== 'undefined' && s !== '{}' && s !== '[]';
-          };
-          const dbMeter = sorted.find((r) => isValidMc(r.meter))?.meter;
-          const dbControl = sorted.find((r) => isValidMc(r.control))?.control;
-          const dbSetup = sorted.find((r) => isValidMc(r.setup))?.setup;
-          const latest = {
-            ...sorted[0],
-            meter: dbMeter || (isValidMc(cachedMc?.meter) ? cachedMc?.meter : null) || sorted[0]?.meter || null,
-            control: dbControl || (isValidMc(cachedMc?.control) ? cachedMc?.control : null) || sorted[0]?.control || null,
-            setup: dbSetup || (isValidMc(cachedMc?.setup) ? cachedMc?.setup : null) || sorted[0]?.setup || null,
-            history_rows: sorted
-          };
-          uniqueDevices.push(latest);
-        });
-
-        setTelemetryDevices(uniqueDevices);
+      const res = await fetch('/api/lab-sandbox/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_code: cleanCode })
+      });
+      setSandboxRegistered(res.ok);
+      if (res.ok) {
         setLastFetched(new Date().toLocaleTimeString('vi-VN'));
       }
-    } catch (err) {
-      console.warn('Lỗi tải telemetry_data trong DashLab:', err);
-    } finally {
-      if (showSpinner) setLoading(false);
+    } catch {
+      setSandboxRegistered(false);
     }
   };
 
+  // Đăng ký mã thiết bị Sandbox với Backend (chỉ trên RAM, không tạo dự án/vật tư/DB)
   useEffect(() => {
-    fetchTelemetryData(true);
-  }, []);
+    const activeCode = sandboxConfig.deviceCode.trim();
+    if (!activeCode) {
+      setSandboxRegistered(false);
+      return;
+    }
+    let cancelled = false;
 
-  // Kết nối WebSocket Realtime
+    const runRegister = async () => {
+      try {
+        const res = await fetch('/api/lab-sandbox/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_code: activeCode })
+        });
+        if (!cancelled) {
+          setSandboxRegistered(res.ok);
+          if (res.ok) setLastFetched(new Date().toLocaleTimeString('vi-VN'));
+        }
+      } catch {
+        if (!cancelled) setSandboxRegistered(false);
+      }
+    };
+    runRegister();
+
+    return () => {
+      cancelled = true;
+      fetch(`/api/lab-sandbox/register/${encodeURIComponent(activeCode)}`, {
+        method: 'DELETE'
+      }).catch(() => {});
+    };
+  }, [sandboxConfig.deviceCode]);
+
+  // Kết nối WebSocket Realtime nhận gói MQTT Sandbox
   useEffect(() => {
     let ws: WebSocket;
     let reconnectTimeout: any;
@@ -165,8 +150,35 @@ export const DashLab: React.FC = () => {
         ws.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'TELEMETRY_DATA_SAVED' || data.type === 'TELEMETRY_UPDATE') {
-              fetchTelemetryData(false);
+            if (data.type === 'LAB_SANDBOX_TELEMETRY' && data.device_code) {
+              const incomingCode = String(data.device_code).trim().toUpperCase();
+              if (incomingCode === sandboxCodeRef.current.trim().toUpperCase()) {
+                const incomingShow =
+                  data.show && typeof data.show === 'object' ? data.show : {};
+                const recAt =
+                  String(data.recorded_at || '').trim() ||
+                  new Date().toISOString().replace('T', ' ').slice(0, 19);
+                setSandboxLiveShow((prev) => {
+                  const merged = { ...prev, ...incomingShow };
+                  setSandboxHistory((hPrev) =>
+                    [{ show: merged, recorded_at: recAt }, ...hPrev].slice(0, 30)
+                  );
+                  return merged;
+                });
+                setSandboxLogs((prev) =>
+                  [
+                    {
+                      id: `${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+                      direction: data.is_control_command ? ('OUT' as const) : ('IN' as const),
+                      topic: String(data.topic || `3ahome/telemetry/${incomingCode}`),
+                      payload: JSON.stringify(incomingShow),
+                      time: new Date().toLocaleTimeString('vi-VN')
+                    },
+                    ...prev
+                  ].slice(0, 12)
+                );
+                setLastFetched(new Date().toLocaleTimeString('vi-VN'));
+              }
             }
           } catch {
             // ignore
@@ -189,45 +201,71 @@ export const DashLab: React.FC = () => {
     };
   }, []);
 
-  // Auto Refresh định kỳ 3s
-  useEffect(() => {
-    if (!autoRefresh) {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-      return;
-    }
-    pollTimerRef.current = setInterval(() => {
-      fetchTelemetryData(false);
-    }, 3000);
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
-  }, [autoRefresh]);
+  const sandboxDevice = useMemo(
+    () => buildSandboxLabDevice(sandboxConfig, sandboxLiveShow, sandboxHistory),
+    [sandboxConfig, sandboxLiveShow, sandboxHistory]
+  );
 
-  const projectNames = useMemo(() => {
-    const names = Array.from(
-      new Set(telemetryDevices.map((d) => d.project_name || 'Dự án nội bộ'))
+  const activeDevices = useMemo(() => [sandboxDevice], [sandboxDevice]);
+  const activeProjectName = sandboxConfig.deviceCode.trim()
+    ? `Sandbox Lab (${sandboxConfig.deviceCode.trim()})`
+    : 'Sandbox Lab';
+  const activeCustomerName = 'Chế độ thử nghiệm độc lập';
+  const activeAddress = sandboxConfig.deviceCode.trim()
+    ? `MQTT Gateway: ${sandboxConfig.deviceCode.trim()} • Không ghi DB`
+    : 'Chưa nhập Mã thiết bị • Không ghi DB';
+  const isGwOnline = sandboxRegistered || wsStatus === 'connected';
+  const activeAlertCount = useMemo(() => countActiveLabAlerts(activeDevices), [activeDevices]);
+
+  const handleSandboxCommandLocal = (channel: string, value: number) => {
+    const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    setSandboxLiveShow((prev) => {
+      const merged = { ...prev, [channel]: value };
+      setSandboxHistory((hPrev) =>
+        [{ show: merged, recorded_at: nowStr }, ...hPrev].slice(0, 30)
+      );
+      return merged;
+    });
+  };
+
+  const handleSimulateSandboxSample = () => {
+    const sample: Record<string, number> = {};
+    sandboxConfig.channels.forEach((ch) => {
+      if (ch.type === 'meter') {
+        sample[ch.channel] = Number((22 + Math.random() * 10).toFixed(1));
+      } else if (ch.type === 'control' || ch.type === 'timer') {
+        const stateVal = Math.random() > 0.4 ? 1 : 0;
+        sample[ch.channel] = stateVal;
+        if (ch.feedbackChannel) sample[ch.feedbackChannel] = stateVal;
+      } else if (ch.type === 'setup') {
+        sample[ch.channel] = Math.round(20 + Math.random() * 8);
+      } else if (ch.type === 'alarm') {
+        sample[ch.channel] = Math.random() > 0.65 ? 1 : 0;
+      }
+    });
+    const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    setSandboxLiveShow((prev) => {
+      const merged = { ...prev, ...sample };
+      setSandboxHistory((hPrev) =>
+        [{ show: merged, recorded_at: nowStr }, ...hPrev].slice(0, 30)
+      );
+      return merged;
+    });
+    setSandboxLogs((prev) =>
+      [
+        {
+          id: `${Date.now()}_sim`,
+          direction: 'IN' as const,
+          topic: `3ahome/telemetry/${sandboxConfig.deviceCode} (Mẫu)`,
+          payload: JSON.stringify(sample),
+          time: new Date().toLocaleTimeString('vi-VN')
+        },
+        ...prev
+      ].slice(0, 12)
     );
-    return names;
-  }, [telemetryDevices]);
-
-  useEffect(() => {
-    if (projectNames.length > 0 && (!selectedProject || !projectNames.includes(selectedProject))) {
-      setSelectedProject(projectNames[0]);
-    }
-  }, [projectNames, selectedProject]);
-
-  const activeDevices = useMemo(() => {
-    if (!selectedProject) return telemetryDevices;
-    return telemetryDevices.filter(
-      (d) => (d.project_name || 'Dự án nội bộ') === selectedProject
-    );
-  }, [telemetryDevices, selectedProject]);
-
-  const firstDev = activeDevices[0];
-  const activeProjectName = selectedProject || firstDev?.project_name || 'Dự Án 3AHOME';
-  const activeCustomerName = firstDev?.customer_name || activeProjectName;
-  const activeAddress = firstDev?.project_address || 'Việt Nam';
-  const isGwOnline = firstDev ? firstDev.gateway_status === 'online' : true;
+    setLastFetched(new Date().toLocaleTimeString('vi-VN'));
+    triggerToast('Đã tạo gói đo mẫu cho Sandbox Lab (không ghi DB).');
+  };
 
   const handleLogout = () => {
     localStorage.removeItem('aaa_admin_auth');
@@ -282,77 +320,113 @@ export const DashLab: React.FC = () => {
       {/* 2. NỘI DUNG CHÍNH */}
       <div className="dash-main">
         <DashHeader
-          title="Thử Nghiệm Giao Diện & Điều Khiển Thiết Bị"
-          subtitle="Mô phỏng trực tiếp 3 màn hình Tổng quan, Điều khiển và Biểu đồ của AAA_Mobile đặt cạnh nhau"
+          title="Sandbox Lab — Thử Nghiệm IoTGateway Độc Lập"
+          subtitle="Tương tác MQTT 2 chiều với IoTGateway thật trên 5 màn hình Đo lường, Điều khiển, Lịch vận hành, Cảnh báo và Biểu đồ (không ghi DB, không trừ kho)"
           isMobileOpen={isMobileOpen}
           setIsMobileOpen={setIsMobileOpen}
           currentFullName={currentFullName}
-          refreshTitle="Làm mới dữ liệu thử nghiệm"
+          refreshTitle="Kết nối lại Sandbox MQTT"
           onRefresh={() => {
-            fetchTelemetryData(true);
-            triggerToast('Đã làm mới dữ liệu thử nghiệm!');
+            registerSandboxCode(sandboxConfig.deviceCode);
+            triggerToast('Đã đồng bộ lại kết nối Sandbox MQTT!');
           }}
           triggerToast={triggerToast}
           handleLogout={handleLogout}
         />
 
-        <div className="dash-content" style={{ padding: '20px 24px', overflowY: 'auto' }}>
-          {/* THANH CÔNG CỤ CHỌN DỰ ÁN & TRẠNG THÁI ĐỒNG BỘ */}
+        <div className="dash-content" style={{ padding: '20px 24px', overflowY: 'auto', display: 'block' }}>
+          {/* KHUNG CẤU HÌNH SANDBOX LAB */}
+          <LabSandboxPanel
+            config={sandboxConfig}
+            isRegistered={sandboxRegistered}
+            logs={sandboxLogs}
+            onChangeConfig={setSandboxConfig}
+            onApplyDeviceCode={(nextCode) => {
+              setSandboxConfig((prev) => ({ ...prev, deviceCode: nextCode }));
+              setSandboxLiveShow({});
+              setSandboxHistory([]);
+              setSandboxLogs([]);
+              triggerToast(`Đã chuyển Sandbox sang mã thiết bị [${nextCode}] (lắng nghe MQTT thật).`);
+            }}
+            onSimulateSamplePacket={handleSimulateSandboxSample}
+            onClearLiveValues={() => {
+              setSandboxLiveShow({});
+              setSandboxHistory([]);
+              setSandboxLogs([]);
+              triggerToast('Đã xoá sạch dữ liệu đo tạm thời trong Sandbox.');
+            }}
+            onResetDefault={() => {
+              setSandboxConfig(DEFAULT_SANDBOX_CONFIG);
+              setSandboxLiveShow({});
+              setSandboxHistory([]);
+              setSandboxLogs([]);
+              triggerToast('Đã khôi phục cấu hình kênh mẫu mặc định cho Sandbox.');
+            }}
+          />
+
+          {/* THANH CHỌN NHANH 5 MÀN HÌNH + TRẠNG THÁI WS */}
           <div
             style={{
-              backgroundColor: '#FFFFFF',
-              borderRadius: '16px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              border: '1px solid #E2E8F0',
-              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.03)',
               display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '14px'
+              gap: '10px',
+              marginBottom: '16px'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '13.5px',
-                  fontWeight: 700,
-                  color: '#0F172A'
-                }}
-              >
-                <Building2 size={18} color="#1D58BB" />
-                <span>Chọn dự án thử nghiệm:</span>
-              </div>
-
-              <select
-                value={selectedProject}
-                onChange={(e) => setSelectedProject(e.target.value)}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid #CBD5E1',
-                  backgroundColor: '#F8FAFC',
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  color: '#1D58BB',
-                  outline: 'none',
-                  cursor: 'pointer',
-                  minWidth: '240px'
-                }}
-              >
-                {projectNames.map((pName) => (
-                  <option key={pName} value={pName}>
-                    {pName}
-                  </option>
-                ))}
-              </select>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+              {(
+                [
+                  { key: 'all', label: 'Tất cả (5 màn hình)' },
+                  { key: 'meter', label: 'Đo lường' },
+                  { key: 'control', label: 'Điều khiển' },
+                  { key: 'timer', label: 'Lịch vận hành' },
+                  { key: 'alert', label: 'Cảnh báo', badge: activeAlertCount },
+                  { key: 'diagram', label: 'Biểu đồ' }
+                ] as Array<{ key: 'all' | 'meter' | 'control' | 'timer' | 'alert' | 'diagram'; label: string; badge?: number }>
+              ).map((tab) => {
+                const isSelected = selectedView === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setSelectedView(tab.key)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '7px 14px',
+                      borderRadius: '10px',
+                      border: `1px solid ${isSelected ? '#1D58BB' : '#CBD5E1'}`,
+                      backgroundColor: isSelected ? '#1D58BB' : '#FFFFFF',
+                      color: isSelected ? '#FFFFFF' : '#334155',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    {typeof tab.badge === 'number' && tab.badge > 0 && (
+                      <span
+                        style={{
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                          backgroundColor: isSelected ? '#FFFFFF' : '#DC2626',
+                          color: isSelected ? '#DC2626' : '#FFFFFF',
+                          fontSize: '10.5px',
+                          fontWeight: 800
+                        }}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <div
                 style={{
                   padding: '6px 12px',
@@ -376,36 +450,15 @@ export const DashLab: React.FC = () => {
                   }}
                 />
                 <span>
-                  {wsStatus === 'connected' ? 'Realtime WS Online' : 'Realtime Polling'} • {lastFetched}
+                  {wsStatus === 'connected' ? 'Realtime WS Online' : 'WS Offline'} • {lastFetched}
                 </span>
               </div>
 
               <button
                 type="button"
-                onClick={() => setAutoRefresh((prev) => !prev)}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: '10px',
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: autoRefresh ? '#EFF6FF' : '#F8FAFC',
-                  color: autoRefresh ? '#1D58BB' : '#64748B',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  cursor: 'pointer'
-                }}
-              >
-                {autoRefresh ? <Pause size={14} /> : <Play size={14} />}
-                <span>{autoRefresh ? 'Tự động (3s)' : 'Tạm dừng'}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => {
-                  fetchTelemetryData(true);
-                  triggerToast('Đã cập nhật dữ liệu mới nhất!');
+                  registerSandboxCode(sandboxConfig.deviceCode);
+                  triggerToast('Đã làm mới đăng ký Sandbox MQTT!');
                 }}
                 style={{
                   padding: '7px 14px',
@@ -421,187 +474,295 @@ export const DashLab: React.FC = () => {
                   cursor: 'pointer'
                 }}
               >
-                <RefreshCw size={14} className={loading ? 'spin' : ''} />
-                <span>Làm mới</span>
+                <RefreshCw size={14} />
+                <span>Kết nối lại</span>
               </button>
             </div>
           </div>
 
-          {/* 3 WIDGET ĐẶT CẠNH NHAU: TỔNG QUAN | ĐIỀU KHIỂN | BIỂU ĐỒ */}
+          {/* 5 WIDGET MÔ PHỎNG ĐẦY ĐỦ AAA_MOBILE & AAA_ANDROID */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))',
+              gridTemplateColumns:
+                selectedView === 'all' ? 'repeat(auto-fit, minmax(340px, 1fr))' : 'minmax(340px, 640px)',
               gap: '20px',
               alignItems: 'start'
             }}
           >
-            {/* CỘT 1: WIDGET TỔNG QUAN (Tương tự main_dashboard_screen.dart) */}
-            <div
-              style={{
-                backgroundColor: '#F8FAFC',
-                borderRadius: '20px',
-                border: '1px solid #CBD5E1',
-                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column'
-              }}
-            >
+            {/* CỘT 1: ĐO LƯỜNG (meter_dashboard_screen.dart) */}
+            {(selectedView === 'all' || selectedView === 'meter') && (
               <div
                 style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#FFFFFF',
-                  borderBottom: '1px solid #E2E8F0',
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '20px',
+                  border: '1px solid #CBD5E1',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
+                  overflow: 'hidden',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
+                  flexDirection: 'column'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <LayoutDashboard size={18} color="#1D58BB" />
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    Tổng quan (Main Dashboard)
-                  </span>
-                </div>
-                <span
+                <div
                   style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#1D58BB',
-                    backgroundColor: '#EFF6FF',
-                    padding: '3px 8px',
-                    borderRadius: '6px'
+                    padding: '12px 16px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
                   }}
                 >
-                  Cột meter
-                </span>
-              </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <LayoutDashboard size={18} color="#1D58BB" />
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      Đo lường (Meter)
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#1D58BB',
+                      backgroundColor: '#EFF6FF',
+                      padding: '3px 8px',
+                      borderRadius: '6px'
+                    }}
+                  >
+                    Cột meter • units
+                  </span>
+                </div>
 
-              <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
-                <MainDashboardWidget
-                  projectName={activeProjectName}
-                  customerName={activeCustomerName}
-                  devices={activeDevices}
-                  isGwOnline={isGwOnline}
-                />
+                <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+                  <MainDashboardWidget
+                    projectName={activeProjectName}
+                    customerName={activeCustomerName}
+                    devices={activeDevices}
+                    isGwOnline={isGwOnline}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* CỘT 2: WIDGET ĐIỀU KHIỂN (Tương tự control_dashboard_screen.dart) */}
-            <div
-              style={{
-                backgroundColor: '#F8FAFC',
-                borderRadius: '20px',
-                border: '1px solid #CBD5E1',
-                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column'
-              }}
-            >
+            {/* CỘT 2: ĐIỀU KHIỂN (control_dashboard_screen.dart) */}
+            {(selectedView === 'all' || selectedView === 'control') && (
               <div
                 style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#FFFFFF',
-                  borderBottom: '1px solid #E2E8F0',
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '20px',
+                  border: '1px solid #CBD5E1',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
+                  overflow: 'hidden',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
+                  flexDirection: 'column'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Sliders size={18} color="#1D58BB" />
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    Điều khiển (Control Dashboard)
-                  </span>
-                </div>
-                <span
+                <div
                   style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#1D58BB',
-                    backgroundColor: '#EFF6FF',
-                    padding: '3px 8px',
-                    borderRadius: '6px'
+                    padding: '12px 16px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
                   }}
                 >
-                  Cột control • MQTT
-                </span>
-              </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Sliders size={18} color="#1D58BB" />
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      Điều khiển (Control & Setup)
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#1D58BB',
+                      backgroundColor: '#EFF6FF',
+                      padding: '3px 8px',
+                      borderRadius: '6px'
+                    }}
+                  >
+                    control • setup • feedback
+                  </span>
+                </div>
 
-              <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
-                <ControlDashboardWidget
-                  projectName={activeProjectName}
-                  address={activeAddress}
-                  isGwOnline={isGwOnline}
-                  devices={activeDevices}
-                  onCommandSent={(msg) => triggerToast(msg)}
-                  onRefreshData={() => fetchTelemetryData(false)}
-                />
+                <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+                  <ControlDashboardWidget
+                    projectName={activeProjectName}
+                    address={activeAddress}
+                    isGwOnline={isGwOnline}
+                    devices={activeDevices}
+                    sandboxMode={true}
+                    onSandboxCommand={handleSandboxCommandLocal}
+                    onCommandSent={(msg) => triggerToast(msg)}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* CỘT 3: WIDGET BIỂU ĐỒ (Tương tự diagram_dashboard_screen.dart) */}
-            <div
-              style={{
-                backgroundColor: '#F8FAFC',
-                borderRadius: '20px',
-                border: '1px solid #CBD5E1',
-                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column'
-              }}
-            >
+            {/* CỘT 3: LỊCH VẬN HÀNH (calendar_dashboard_screen.dart) */}
+            {(selectedView === 'all' || selectedView === 'timer') && (
               <div
                 style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#FFFFFF',
-                  borderBottom: '1px solid #E2E8F0',
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '20px',
+                  border: '1px solid #CBD5E1',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
+                  overflow: 'hidden',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
+                  flexDirection: 'column'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <BarChart3 size={18} color="#1D58BB" />
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    Biểu đồ (Diagram Dashboard)
-                  </span>
-                </div>
-                <span
+                <div
                   style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#1D58BB',
-                    backgroundColor: '#EFF6FF',
-                    padding: '3px 8px',
-                    borderRadius: '6px'
+                    padding: '12px 16px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
                   }}
                 >
-                  Line & Bar Chart
-                </span>
-              </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <CalendarClock size={18} color="#7C3AED" />
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      Lịch vận hành (Timer)
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#7C3AED',
+                      backgroundColor: '#FAF5FF',
+                      padding: '3px 8px',
+                      borderRadius: '6px'
+                    }}
+                  >
+                    Cột timer
+                  </span>
+                </div>
 
-              <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
-                <DiagramDashboardWidget
-                  projectName={activeProjectName}
-                  isGwOnline={isGwOnline}
-                  devices={activeDevices}
-                  onRefresh={() => {
-                    fetchTelemetryData(true);
-                    triggerToast('Đã làm mới biểu đồ vận hành!');
-                  }}
-                />
+                <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+                  <TimerDashboardWidget
+                    devices={activeDevices}
+                    sandboxMode={true}
+                    onSandboxCommand={handleSandboxCommandLocal}
+                    onCommandSent={(msg) => triggerToast(msg)}
+                  />
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* CỘT 4: CẢNH BÁO (alert_dashboard_screen.dart) */}
+            {(selectedView === 'all' || selectedView === 'alert') && (
+              <div
+                style={{
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '20px',
+                  border: `1px solid ${activeAlertCount > 0 ? '#FCA5A5' : '#CBD5E1'}`,
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column'
+                }}
+              >
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <BellRing size={18} color="#DC2626" />
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      Cảnh báo (Alarm & Feedback)
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: activeAlertCount > 0 ? '#FFFFFF' : '#16A34A',
+                      backgroundColor: activeAlertCount > 0 ? '#DC2626' : '#DCFCE7',
+                      padding: '3px 8px',
+                      borderRadius: '6px'
+                    }}
+                  >
+                    {activeAlertCount > 0 ? `${activeAlertCount} cảnh báo` : 'Ổn định (0)'}
+                  </span>
+                </div>
+
+                <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+                  <AlertDashboardWidget devices={activeDevices} />
+                </div>
+              </div>
+            )}
+
+            {/* CỘT 5: BIỂU ĐỒ (diagram_dashboard_screen.dart) */}
+            {(selectedView === 'all' || selectedView === 'diagram') && (
+              <div
+                style={{
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '20px',
+                  border: '1px solid #CBD5E1',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column'
+                }}
+              >
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    backgroundColor: '#FFFFFF',
+                    borderBottom: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <BarChart3 size={18} color="#1D58BB" />
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      Biểu đồ (Diagram)
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#1D58BB',
+                      backgroundColor: '#EFF6FF',
+                      padding: '3px 8px',
+                      borderRadius: '6px'
+                    }}
+                  >
+                    Line & Bar Chart
+                  </span>
+                </div>
+
+                <div style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+                  <DiagramDashboardWidget
+                    projectName={activeProjectName}
+                    isGwOnline={isGwOnline}
+                    devices={activeDevices}
+                    onRefresh={() => {
+                      registerSandboxCode(sandboxConfig.deviceCode);
+                      triggerToast('Đã làm mới biểu đồ Sandbox!');
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
     </div>
   );
 };
-
-export default DashLab;
-
