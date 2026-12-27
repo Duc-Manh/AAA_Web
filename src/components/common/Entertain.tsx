@@ -14,7 +14,7 @@ export const Entertain: React.FC = () => {
     <aside className="entertain-widget" aria-label="Kênh truyền thông giải trí 3AHOME">
       {/* Nút TikTok */}
       <a
-        href="https://www.tiktok.com"
+        href="https://www.tiktok.com/@3ahome.vn?_r=1&_t=ZS-9CYAhRZYhzY"
         target="_blank"
         rel="noopener noreferrer"
         className="entertain-btn entertain-tiktok"
@@ -39,7 +39,7 @@ export const Entertain: React.FC = () => {
 
       {/* Nút YouTube */}
       <a
-        href="https://www.youtube.com"
+        href="https://www.youtube.com/@3ahome"
         target="_blank"
         rel="noopener noreferrer"
         className="entertain-btn entertain-youtube"
