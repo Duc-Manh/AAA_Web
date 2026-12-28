@@ -130,6 +130,16 @@ function planLabel(plan: string): string {
   return 'Có thời hạn';
 }
 
+function inferProjectCodeFromMachineId(rawMachineId: string): string {
+  const normalized = String(rawMachineId || '').trim().toUpperCase().replace(/\s+/g, '');
+  const match = normalized.match(/^3A-([A-Z0-9_]+)-[A-F0-9]{4}-/);
+  if (match && match[1]) {
+    const slug = match[1];
+    return slug.startsWith('AAA_') ? slug : `AAA_${slug}`;
+  }
+  return 'AAA_BIA5H';
+}
+
 function statusMeta(effective: string): { label: string; cls: string } {
   switch (effective) {
     case 'pending':
@@ -176,8 +186,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   // Modal tạo / yêu cầu license
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formProjectCode, setFormProjectCode] = useState('AAA_BIA5H');
-  const [formCustomProjectCode, setFormCustomProjectCode] = useState('');
   const [formProjectName, setFormProjectName] = useState(DEFAULT_PROJECTS[0].name);
   const [formCustomerName, setFormCustomerName] = useState('');
   const [formCustomerPhone, setFormCustomerPhone] = useState('');
@@ -186,6 +194,8 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   const [formDurationDays, setFormDurationDays] = useState('365');
   const [formExpiresDate, setFormExpiresDate] = useState('');
   const [formNote, setFormNote] = useState('');
+
+  const inferredProjectCode = inferProjectCodeFromMachineId(formMachineId);
 
   // Modal xem key & tải .lic
   const [viewingItem, setViewingItem] = useState<LicenseItem | null>(null);
@@ -267,8 +277,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   }, [fetchAll]);
 
   const openCreateModal = () => {
-    setFormProjectCode('AAA_BIA5H');
-    setFormCustomProjectCode('');
     const p = projects.find((x) => x.code === 'AAA_BIA5H') || DEFAULT_PROJECTS[0];
     setFormProjectName(p.name);
     setFormCustomerName('');
@@ -281,23 +289,23 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
     setCreateOpen(true);
   };
 
-  const handleProjectSelectChange = (val: string) => {
-    setFormProjectCode(val);
-    if (val !== '__CUSTOM__') {
-      const found = projects.find((p) => p.code === val);
-      if (found) setFormProjectName(found.name);
-    } else {
-      setFormProjectName('');
+  const handleMachineIdChange = (rawVal: string) => {
+    const nextMid = rawVal.toUpperCase();
+    const prevCode = inferProjectCodeFromMachineId(formMachineId);
+    const nextCode = inferProjectCodeFromMachineId(nextMid);
+    setFormMachineId(nextMid);
+
+    if (nextCode !== prevCode) {
+      const matched = projects.find((p) => p.code === nextCode);
+      if (matched) {
+        setFormProjectName(matched.name);
+      }
     }
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveCode = formProjectCode === '__CUSTOM__' ? formCustomProjectCode.trim().toUpperCase() : formProjectCode;
-    if (!effectiveCode) {
-      triggerToast('Vui lòng nhập mã dự án.');
-      return;
-    }
+    const effectiveCode = inferProjectCodeFromMachineId(formMachineId);
     if (!formMachineId.trim() || formMachineId.trim().length < 6) {
       triggerToast('Vui lòng nhập Mã máy (Machine ID) hợp lệ lấy từ màn hình kích hoạt của dự án.');
       return;
@@ -932,7 +940,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
         >
           <div className="lic-modal">
             <div className="lic-modal-header">
-              <h3>{isAdmin ? 'Cấp & Ký License Offline Mới' : 'Tạo Yêu Cầu Cấp License Offline'}</h3>
+              <h3>{isAdmin ? 'Cấp và Ký License Offline Mới' : 'Tạo Yêu Cầu Cấp License Offline'}</h3>
               <button type="button" className="lic-modal-close" onClick={() => setCreateOpen(false)}>
                 <X size={18} />
               </button>
@@ -940,57 +948,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
             <form onSubmit={handleCreateSubmit}>
               <div className="lic-modal-body">
                 <div className="lic-form-grid">
-                  <div className="lic-field">
-                    <label>Dự án áp dụng *</label>
-                    <select
-                      value={formProjectCode}
-                      onChange={(e) => handleProjectSelectChange(e.target.value)}
-                    >
-                      {projects.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          {p.code} — {p.name}
-                        </option>
-                      ))}
-                      <option value="__CUSTOM__">+ Nhập mã dự án mới...</option>
-                    </select>
-                  </div>
-
-                  {formProjectCode === '__CUSTOM__' ? (
-                    <div className="lic-field">
-                      <label>Mã dự án mới *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="VD: AAA_NHA_MAY_02"
-                        value={formCustomProjectCode}
-                        onChange={(e) => setFormCustomProjectCode(e.target.value)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="lic-field">
-                      <label>Tên dự án / công trình *</label>
-                      <input
-                        type="text"
-                        required
-                        value={formProjectName}
-                        onChange={(e) => setFormProjectName(e.target.value)}
-                      />
-                    </div>
-                  )}
-
-                  {formProjectCode === '__CUSTOM__' && (
-                    <div className="lic-field full">
-                      <label>Tên dự án / công trình *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Tên hiển thị của dự án"
-                        value={formProjectName}
-                        onChange={(e) => setFormProjectName(e.target.value)}
-                      />
-                    </div>
-                  )}
-
                   <div className="lic-field full">
                     <label>Mã máy (Machine ID lấy từ màn hình khóa HMI của dự án) *</label>
                     <input
@@ -998,8 +955,22 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                       required
                       placeholder="VD: 3A-BIA5H-XXXX-XXXX-XXXX"
                       value={formMachineId}
-                      onChange={(e) => setFormMachineId(e.target.value.toUpperCase())}
+                      onChange={(e) => handleMachineIdChange(e.target.value)}
                       style={{ fontFamily: 'monospace', fontWeight: 700 }}
+                    />
+                    <div className="lic-sub-text" style={{ marginTop: '4px' }}>
+                      Mã dự án tự nhận diện từ Mã máy: <strong style={{ color: '#1d58bb' }}>{inferredProjectCode}</strong>
+                    </div>
+                  </div>
+
+                  <div className="lic-field full">
+                    <label>Tên dự án / công trình *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="VD: Nhà máy bia Ngũ Hành (BMS HMI Local)"
+                      value={formProjectName}
+                      onChange={(e) => setFormProjectName(e.target.value)}
                     />
                   </div>
 
