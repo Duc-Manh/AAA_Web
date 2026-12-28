@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Activity,
   FlaskConical,
+  KeyRound,
   Settings,
   Menu,
   Wrench,
@@ -233,6 +234,23 @@ export const EmpAside: React.FC<EmpAsideProps> = ({
         >
           <FlaskConical size={19} className="dash-menu-icon" />
           {!isCollapsed && <span>Thử nghiệm</span>}
+        </button>
+
+        {/* 10. Quản lý license -> EmployLicense.tsx (#employ-license) */}
+        <button
+          type="button"
+          className={`dash-menu-item ${isTabActive('license', ['#employ-license', '/employ-license']) ? 'active' : ''}`}
+          onClick={() => {
+            setIsMobileOpen(false);
+            if (setActiveTab) {
+              setActiveTab('license');
+            }
+            window.location.hash = '#employ-license';
+            window.dispatchEvent(new Event('hashchange'));
+          }}
+        >
+          <KeyRound size={19} className="dash-menu-icon" />
+          {!isCollapsed && <span>Quản lý license</span>}
         </button>
 
 

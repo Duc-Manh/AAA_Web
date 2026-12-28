@@ -31,6 +31,8 @@ import { DashOperate } from './pages/dash-operate/DashOperate';
 import { EmployOperate } from './pages/employ-operate/EmployOperate';
 import { DashLab } from './pages/dash-lab/DashLab';
 import { EmployLab } from './pages/employ-lab/EmployLab';
+import { DashLicense } from './pages/dash-license/DashLicense';
+import { EmployLicense } from './pages/employ-license/EmployLicense';
 
 import { trackActivity, getModuleFromHash } from './utils/activityTracker';
 
@@ -96,6 +98,7 @@ export const App: React.FC = () => {
     if (currentHash === '#dash-job' || currentHash === '/dash-job') return <DashJob />;
     if (currentHash === '#dash-operate' || currentHash === '/dash-operate') return <DashOperate />;
     if (currentHash === '#dash-lab' || currentHash === '/dash-lab') return <DashLab />;
+    if (currentHash === '#dash-license' || currentHash === '/dash-license') return <DashLicense />;
     if (currentHash === '#employ' || currentHash === '/employ') return <Employ />;
     if (currentHash === '#employ-proj' || currentHash === '/employ-proj') return <EmployProj />;
     if (currentHash === '#employ-news' || currentHash === '/employ-news') return <EmployNews />;
@@ -105,6 +108,7 @@ export const App: React.FC = () => {
     if (currentHash === '#employ-job' || currentHash === '/employ-job') return <EmployJob />;
     if (currentHash === '#employ-operate' || currentHash === '/employ-operate') return <EmployOperate />;
     if (currentHash === '#employ-lab' || currentHash === '/employ-lab') return <EmployLab />;
+    if (currentHash === '#employ-license' || currentHash === '/employ-license') return <EmployLicense />;
     return <Home />;
   };
 

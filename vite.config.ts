@@ -2734,4 +2734,12 @@ function mysqlSimuPlugin(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), mysqlSimuPlugin()],
+  server: {
+    proxy: {
+      '/api/licenses': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+      },
+    },
+  },
 })

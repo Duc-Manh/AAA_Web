@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Activity,
   FlaskConical,
+  KeyRound,
   Wrench,
   X
 } from 'lucide-react';
@@ -203,6 +204,22 @@ export const DashAside: React.FC<DashAsideProps> = ({
         >
           <FlaskConical size={19} className="dash-menu-icon" />
           {!isCollapsed && <span>Thử nghiệm</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`dash-menu-item ${isTabActive('license', ['#dash-license', '/dash-license']) ? 'active' : ''}`}
+          onClick={() => {
+            setIsMobileOpen(false);
+            if (setActiveTab) {
+              setActiveTab('license');
+            }
+            window.location.hash = '#dash-license';
+            window.dispatchEvent(new Event('hashchange'));
+          }}
+        >
+          <KeyRound size={19} className="dash-menu-icon" />
+          {!isCollapsed && <span>Quản lý license</span>}
         </button>
 
 
