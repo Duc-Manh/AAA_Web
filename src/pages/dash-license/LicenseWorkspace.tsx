@@ -186,7 +186,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   // Modal tạo / yêu cầu license
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formProjectName, setFormProjectName] = useState(DEFAULT_PROJECTS[0].name);
+  const [formProjectName, setFormProjectName] = useState('');
   const [formCustomerName, setFormCustomerName] = useState('');
   const [formCustomerPhone, setFormCustomerPhone] = useState('');
   const [formMachineId, setFormMachineId] = useState('');
@@ -277,8 +277,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   }, [fetchAll]);
 
   const openCreateModal = () => {
-    const p = projects.find((x) => x.code === 'AAA_BIA5H') || DEFAULT_PROJECTS[0];
-    setFormProjectName(p.name);
+    setFormProjectName('');
     setFormCustomerName('');
     setFormCustomerPhone('');
     setFormMachineId('');
@@ -291,13 +290,13 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
 
   const handleMachineIdChange = (rawVal: string) => {
     const nextMid = rawVal.toUpperCase();
-    const prevCode = inferProjectCodeFromMachineId(formMachineId);
-    const nextCode = inferProjectCodeFromMachineId(nextMid);
+    const prevCode = formMachineId.trim() ? inferProjectCodeFromMachineId(formMachineId) : '';
+    const nextCode = nextMid.trim() ? inferProjectCodeFromMachineId(nextMid) : '';
     setFormMachineId(nextMid);
 
-    if (nextCode !== prevCode) {
+    if (nextCode && nextCode !== prevCode) {
       const matched = projects.find((p) => p.code === nextCode);
-      if (matched) {
+      if (matched && (!formProjectName.trim() || prevCode)) {
         setFormProjectName(matched.name);
       }
     }
@@ -902,10 +901,10 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                   <ShieldCheck size={18} color="#1d58bb" />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
-                      Public Key Ed25519 xác thực Offline (nhúng trong AAA_Bia5h &amp; các dự án local)
+                      Public Key Ed25519 xác thực Offline (nhúng trong các dự án local)
                     </div>
                     <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                      Private Key được giữ bảo mật tuyệt đối trên AAA_Backend (.env). Chỉ nhúng Public Key này vào phần mềm khách hàng.
+                      Chỉ nhúng Public Key này vào phần mềm khách hàng.
                     </div>
                   </div>
                 </div>
@@ -953,13 +952,16 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     <input
                       type="text"
                       required
-                      placeholder="VD: 3A-BIA5H-XXXX-XXXX-XXXX"
+                      placeholder="VD: 3A-MA_DU_AN-XXXX-XXXX-XXXX"
                       value={formMachineId}
                       onChange={(e) => handleMachineIdChange(e.target.value)}
                       style={{ fontFamily: 'monospace', fontWeight: 700 }}
                     />
                     <div className="lic-sub-text" style={{ marginTop: '4px' }}>
-                      Mã dự án tự nhận diện từ Mã máy: <strong style={{ color: '#1d58bb' }}>{inferredProjectCode}</strong>
+                      Mã dự án tự nhận diện từ Mã máy:{' '}
+                      <strong style={{ color: '#1d58bb' }}>
+                        {formMachineId.trim() ? inferredProjectCode : 'Chờ nhập Mã máy...'}
+                      </strong>
                     </div>
                   </div>
 
@@ -968,7 +970,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     <input
                       type="text"
                       required
-                      placeholder="VD: Nhà máy bia Ngũ Hành (BMS HMI Local)"
                       value={formProjectName}
                       onChange={(e) => setFormProjectName(e.target.value)}
                     />
@@ -978,7 +979,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     <label>Tên khách hàng / Chủ đầu tư</label>
                     <input
                       type="text"
-                      placeholder="VD: Công ty Bia Ngũ Hành"
                       value={formCustomerName}
                       onChange={(e) => setFormCustomerName(e.target.value)}
                     />
