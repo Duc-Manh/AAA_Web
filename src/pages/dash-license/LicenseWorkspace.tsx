@@ -132,9 +132,9 @@ function planLabel(plan: string): string {
 
 function inferProjectCodeFromMachineId(rawMachineId: string): string {
   const normalized = String(rawMachineId || '').trim().toUpperCase().replace(/\s+/g, '');
-  const match = normalized.match(/^3A-([A-Z0-9_]+)-[A-F0-9]{4}-/);
-  if (match && match[1]) {
-    const slug = match[1];
+  const fivePartMatch = normalized.match(/^3A-([A-Z0-9_]+)-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$/);
+  if (fivePartMatch && fivePartMatch[1]) {
+    const slug = fivePartMatch[1];
     return slug.startsWith('AAA_') ? slug : `AAA_${slug}`;
   }
   return 'AAA_BIA5H';
@@ -952,7 +952,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     <input
                       type="text"
                       required
-                      placeholder="VD: 3A-MA_DU_AN-XXXX-XXXX-XXXX"
+                      placeholder="VD: 3A-XXXX-XXXX-XXXX"
                       value={formMachineId}
                       onChange={(e) => handleMachineIdChange(e.target.value)}
                       style={{ fontFamily: 'monospace', fontWeight: 700 }}
