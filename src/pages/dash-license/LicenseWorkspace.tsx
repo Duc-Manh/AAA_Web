@@ -19,8 +19,6 @@ import {
   Ban,
   FileKey2,
   Cpu,
-  ChevronDown,
-  ChevronUp,
   Upload
 } from 'lucide-react';
 import { DashAside } from '../../components/common/DashAside';
@@ -84,14 +82,19 @@ interface LicenseWorkspaceProps {
 
 const DEFAULT_PROJECTS: LicenseProjectMeta[] = [
   {
+    code: 'AAA_BMS',
+    name: 'Hệ thống Local BMS 3AHOME',
+    description: 'Phần mềm Local BMS/HMI chạy offline mạng LAN dùng chung cho các công trình & nhà máy'
+  },
+  {
+    code: 'AAA_FACTORY',
+    name: '3AHOME Factory BMS',
+    description: 'Phần mềm điều khiển & giám sát BMS/HMI nhà máy dùng chung cho mọi khách hàng'
+  },
+  {
     code: 'AAA_BIA5H',
     name: 'Nhà máy bia Ngũ Hành (BMS HMI Local)',
     description: 'Hệ thống điều khiển & giám sát BMS/HMI chạy offline mạng LAN (SQLite + MQTT)'
-  },
-  {
-    code: 'AAA_BMS_LOCAL',
-    name: 'Hệ thống BMS Local 3AHOME',
-    description: 'Phần mềm BMS điều khiển tập trung tại công trình không cần Internet'
   },
   {
     code: 'AAA_IOT_LOCAL',
@@ -137,7 +140,7 @@ function inferProjectCodeFromMachineId(rawMachineId: string): string {
     const slug = fivePartMatch[1];
     return slug.startsWith('AAA_') ? slug : `AAA_${slug}`;
   }
-  return 'AAA_BIA5H';
+  return 'AAA_BMS';
 }
 
 function statusMeta(effective: string): { label: string; cls: string } {
@@ -166,8 +169,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<LicenseProjectMeta[]>(DEFAULT_PROJECTS);
-  const [publicKeyPem, setPublicKeyPem] = useState('');
-  const [showPublicKey, setShowPublicKey] = useState(false);
   const [stats, setStats] = useState<LicenseStats>({
     total: 0,
     pending: 0,
@@ -186,6 +187,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
   // Modal tạo / yêu cầu license
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [formProjectName, setFormProjectName] = useState('');
   const [formCustomerName, setFormCustomerName] = useState('');
   const [formCustomerPhone, setFormCustomerPhone] = useState('');
@@ -251,7 +253,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
           if (Array.isArray(metaJson.projects) && metaJson.projects.length > 0) {
             setProjects(metaJson.projects);
           }
-          if (metaJson.publicKeyPem) setPublicKeyPem(metaJson.publicKeyPem);
           if (metaJson.stats) setStats(metaJson.stats);
         }
       }
@@ -285,6 +286,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
     setFormDurationDays('365');
     setFormExpiresDate('');
     setFormNote('');
+    setCreateError(null);
     setCreateOpen(true);
   };
 
@@ -293,10 +295,12 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
     const prevCode = formMachineId.trim() ? inferProjectCodeFromMachineId(formMachineId) : '';
     const nextCode = nextMid.trim() ? inferProjectCodeFromMachineId(nextMid) : '';
     setFormMachineId(nextMid);
+    if (createError) setCreateError(null);
 
-    if (nextCode && nextCode !== prevCode) {
+    // Không tự điền cứng tên dự án cụ thể khi dùng mã chung AAA_BMS để người cấp tự nhập đúng tên công trình khách hàng
+    if (nextCode && nextCode !== 'AAA_BMS' && nextCode !== prevCode) {
       const matched = projects.find((p) => p.code === nextCode);
-      if (matched && (!formProjectName.trim() || prevCode)) {
+      if (matched && !formProjectName.trim()) {
         setFormProjectName(matched.name);
       }
     }
@@ -304,9 +308,10 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateError(null);
     const effectiveCode = inferProjectCodeFromMachineId(formMachineId);
     if (!formMachineId.trim() || formMachineId.trim().length < 6) {
-      triggerToast('Vui lòng nhập Mã máy (Machine ID) hợp lệ lấy từ màn hình kích hoạt của dự án.');
+      setCreateError('Vui lòng nhập Mã máy (Machine ID) hợp lệ lấy từ màn hình kích hoạt của dự án.');
       return;
     }
 
@@ -330,11 +335,12 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        triggerToast(json?.message || 'Không thể tạo license.');
+        setCreateError(json?.message || `Không thể tạo license (HTTP ${res.status}).`);
         return;
       }
 
       setCreateOpen(false);
+      setCreateError(null);
       triggerToast(json.message || 'Thành công!');
       await fetchAll();
 
@@ -343,7 +349,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
         setViewingItem(json.data);
       }
     } catch {
-      triggerToast('Lỗi kết nối khi tạo license.');
+      setCreateError('Lỗi kết nối tới máy chủ khi tạo license. Vui lòng kiểm tra AAA_Backend.');
     } finally {
       setSubmitting(false);
     }
@@ -889,43 +895,6 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
           </section>
 
           {/* Public Key cho Admin để nhúng vào các dự án offline mới */}
-          {isAdmin && publicKeyPem && (
-            <section className="lic-pubkey-card">
-              <div
-                className="lic-pubkey-header"
-                onClick={() => setShowPublicKey((prev) => !prev)}
-                role="button"
-                tabIndex={0}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <ShieldCheck size={18} color="#1d58bb" />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
-                      Public Key Ed25519 xác thực Offline (nhúng trong các dự án local)
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                      Chỉ nhúng Public Key này vào phần mềm khách hàng.
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className="lic-btn lic-btn-secondary lic-btn-sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleCopyText(publicKeyPem, 'Public Key PEM');
-                    }}
-                  >
-                    <Copy size={14} />
-                    <span>Copy Public Key</span>
-                  </button>
-                  {showPublicKey ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                </div>
-              </div>
-              {showPublicKey && <pre className="lic-pubkey-pre">{publicKeyPem}</pre>}
-            </section>
-          )}
         </main>
       </div>
 
@@ -1045,6 +1014,28 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     />
                   </div>
                 </div>
+
+                {createError && (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: '14px',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+                    <span>{createError}</span>
+                  </div>
+                )}
               </div>
 
               <div className="lic-modal-footer">
@@ -1061,7 +1052,7 @@ export const LicenseWorkspace: React.FC<LicenseWorkspaceProps> = ({ mode }) => {
                     {submitting
                       ? 'Đang xử lý...'
                       : isAdmin
-                        ? 'Tạo & Ký License ngay'
+                        ? 'Tạo license'
                         : 'Gửi yêu cầu chờ duyệt'}
                   </span>
                 </button>
